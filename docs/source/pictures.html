@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<!-- The pictures for the README and the first post: open with #cage (1600x900) or #hero (1600x640). bash shoot.sh saves both. -->
+<html lang="en"><head><meta charset="utf-8"><title>Leto pictures</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wdth,wght@75..125,100..800&display=block">
+<style>
+* { box-sizing: border-box; margin: 0; } body { background: #0c090d; color: #fff; font-family: "Anek Latin", sans-serif; overflow: hidden; }
+#pic { position: relative; width: 1600px; overflow: hidden; } canvas, svg.cage { position: absolute; left: 0; top: 0; }
+.a { position: absolute; white-space: nowrap; line-height: 1; letter-spacing: -.035em; font-weight: 600; } .red { color: #ff4a5e; } .dim { color: #a79fac; }
+.typed { font: 500 30px "Segoe UI"; letter-spacing: 0; color: #17131a; background: #f3eff6; border-radius: 12px; padding: 14px 20px 17px; } .typed i { display: inline-block; width: 3px; height: 32px; background: #17131a; margin-left: 5px; vertical-align: -6px; }
+.row { position: absolute; left: 700px; width: 810px; display: grid; grid-template-columns: 430px 1fr; align-items: center; height: 92px; border-top: 2px solid #ffffff2e; font-size: 40px; line-height: 1; letter-spacing: -.02em; font-weight: 500; } .row b { font-weight: 600; } .row span { color: #cfc8d4; }
+</style></head><body><div id="pic"></div>
+<script>
+const KIND = location.hash.slice(1) || "cage", W = 1600, H = KIND === "hero" ? 640 : 900, C = 10, pic = document.querySelector("#pic"); pic.style.height = H + "px";
+const ARROW = "M4 2 L4 20.5 L8.9 16.1 L12 23 L15.2 21.6 L12.2 14.9 L18.8 14.4 Z";
+const mask = (paint) => { const c = Object.assign(document.createElement("canvas"), { width: W, height: H }), x = c.getContext("2d"); x.fillStyle = "#000"; x.fillRect(0, 0, W, H); x.fillStyle = x.strokeStyle = "#fff"; x.lineCap = x.lineJoin = "round"; paint(x); const d = x.getImageData(0, 0, W, H).data; return (px, py) => { let s = 0; for (let j = 1; j < C; j += 3) for (let i = 1; i < C; i += 3) s += d[((py + j) * W + px + i) * 4]; return s / 9 / 255; }; };
+/* A small songbird on its perch, tail down, beak up */
+const bird = mask((x) => { if (KIND !== "cage") return; x.save(); x.translate(338, 480);
+  x.beginPath(); x.moveTo(92, -62); x.bezierCurveTo(104, 40, 40, 100, -34, 82); x.bezierCurveTo(-70, 74, -104, 96, -176, 150); x.lineTo(-198, 128); x.bezierCurveTo(-150, 70, -122, 10, -66, -24); x.bezierCurveTo(-24, -48, -6, -62, 2, -84); x.closePath(); x.fill();
+  x.beginPath(); x.arc(46, -78, 50, 0, 7); x.fill(); x.beginPath(); x.moveTo(86, -100); x.lineTo(142, -84); x.lineTo(90, -60); x.fill();
+  x.lineWidth = 11; for (const s of [-14, 24]) { x.beginPath(); x.moveTo(s, 80); x.lineTo(s + 6, 122); x.stroke(); }
+  x.strokeStyle = "#000"; x.lineWidth = 9; x.beginPath(); x.moveTo(-6, -8); x.quadraticCurveTo(24, 58, -84, 52); x.stroke();
+  x.fillStyle = "#000"; x.beginPath(); x.arc(77, -88, 9, 0, 7); x.fill(); x.restore(); });
+const hand = KIND === "hero" ? [1130, 60, 21] : [1290, 30, 0.01];
+const arrow = mask((x) => { x.translate(hand[0], hand[1]); x.scale(hand[2], hand[2]); x.fill(new Path2D(ARROW)); });
+const cv = Object.assign(document.createElement("canvas"), { width: W * 2, height: H * 2 }); cv.style.cssText = `width:${W}px;height:${H}px`; pic.append(cv); const g = cv.getContext("2d"); g.scale(2, 2);
+const mix = (a, b, p) => a.map((v, i) => Math.round(v + (b[i] - v) * p));
+for (let y = 0; y < H; y += C) for (let x = 0; x < W; x += C) {
+  const q = x / 900, r = y / 900, ribbon = 0.5 + 0.5 * Math.sin(3.2 * (q * 0.8 + r) + 2.2 * Math.sin(r * 2.1 - 1 + q) + 1.6), b = bird(x, y), a = arrow(x, y), at = KIND === "hero" ? [1380, 330] : [1560, 60], far = Math.hypot(x - at[0], y - at[1]);
+  let v = ribbon ** 3 * (KIND === "cage" ? 0.1 : 0.3) + 0.02 + 0.75 * Math.exp(-far * far / (KIND === "hero" ? 90000 : 46000)) * (1 - a), col = mix([77, 11, 23], [255, 61, 84], Math.min(1, v * 1.3));
+  if (b > 0.15) { v = 0.45 + 0.5 * b; col = [243, 239, 246]; } if (a > 0.3) { v = 1; col = [255, 255, 255]; }
+  const s = C * Math.min(Math.sqrt(v), 0.9); g.fillStyle = `rgb(${col})`; g.beginPath(); g.roundRect(x + (C - s) / 2, y + (C - s) / 2, s, s, 1.2); g.fill();
+}
+const add = (html, css, cls = "a") => { const e = document.createElement("div"); e.className = cls; e.innerHTML = html; e.style.cssText = css; pic.append(e); };
+if (KIND === "cage") {
+  const L = 98, R = 578, T = 300, B = 724, bars = [...Array(9)].map((_, i) => { const x = L + (R - L) * i / 8, k = (i - 4) / 4; return `<path d="M${x} ${B} V${T} C${x} ${T - 130}, ${338 + k * 90} 142, 338 132"/>`; }).join("");
+  pic.insertAdjacentHTML("beforeend", `<svg class="cage" width="700" height="900" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">${bars}<path stroke-width="10" d="M${L} 608 H${R} M${L - 14} ${B} H${R + 14} M${L} ${T} H${R}"/><path stroke-width="7" d="M338 132 V112"/><circle cx="338" cy="92" r="20" stroke-width="7"/></svg>`);
+  add("yeh band karo<i></i>", "left: 200px; top: 642px; box-shadow: 0 10px 40px #000a", "a typed");
+  add("It can only repeat you.", "left: 98px; top: 778px; width: 480px; text-align: center; font-size: 44px; font-weight: 500", "a dim");
+  add("Dictation apps are", "left: 700px; top: 92px; font-size: 92px"); add("birds in a cage.", "left: 700px; top: 178px; font-size: 92px"); add("So I built one with hands.", "left: 700px; top: 296px; font-size: 62px", "a red");
+  [["“Yeh band karo”", "closes the window"], ["“Iska total kitna hai?”", "reads it and tells you"], ["“Rahul ko mail likh do”", "writes the mail"]].forEach(([q, d], i) => add(`<span>${q}</span><b>${d}</b>`, `top: ${412 + i * 92}px`, "row"));
+  add(`<svg width="50" height="62" viewBox="0 0 22 26"><path d="${ARROW}" fill="#e8283f" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><span style="margin-left: 14px">Leto</span>`, "left: 700px; top: 752px; font-size: 92px; display: flex; align-items: center");
+  add("Built for the Sarvam<br>Year-End Hackathon", "left: 1010px; top: 756px; font-size: 36px; line-height: 1.15; font-weight: 500; letter-spacing: -.02em");
+} else {
+  add("Leto", "left: 90px; top: 120px; font-size: 250px"); add("Not just dictation.<br>It does the work.", "left: 100px; top: 376px; font-size: 76px; line-height: 1.08");
+}
+</script></body></html>
