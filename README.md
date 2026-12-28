@@ -60,6 +60,7 @@ Put your key in `.env`, then start it:
 | --- | --- |
 | Hold **Right Ctrl** and talk | tell Leto what to do, while you point with the mouse |
 | Press **Ctrl+Alt+K** | type instead of talking; point while you type each word |
+| Press **Ctrl+Alt+H** | hide or show the heatmap (with `--eyes`); your eyes guide it either way. Or just say "heatmap band karo" |
 | Press **Enter**, or say yes in your own words | approve a step it asks about |
 | Press **Esc**, or say no | refuse, or cancel whatever is running |
 | Tap the talk key | silence its voice |
@@ -73,7 +74,7 @@ Put your key in `.env`, then start it:
 - **Ask for files:** duplicates (compared by contents), old, large or leftover ones. It can copy them to a new folder on the desktop; this never moves or deletes any.
 - **Follow up:** it remembers the last three requests for three minutes, so "make that 12 instead" works.
 - **It talks back** in your language. `LETO_VOICE=0` turns the voice off.
-- **Record it:** `python -m leto --recordable` lets screen recorders see the outlines.
+- **Record it:** `python -m leto --recordable` lets screen recorders see the heatmap and the status bar.
 
 </details>
 
