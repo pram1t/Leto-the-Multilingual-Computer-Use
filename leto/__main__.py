@@ -193,7 +193,7 @@ class App:
                 nonlocal heard
                 if not heard:  # only now is the microphone really recording
                     heard = True
-                    self.overlay.status("Boliye…", "listening")
+                    self.overlay.status("", "listening")
                 self._call(utterance.feed, began, samples)
 
             try:
@@ -238,7 +238,7 @@ class App:
         log.info("heard: %s", " ".join(f"{w.text}@{w.start - since:.2f}" for w in words))
         if not words:
             log.info("no words came back")
-            self.overlay.status("Kuch sunai nahi diya.", "idle")
+            self.overlay.status("I didn't hear anything.", "idle")
             return
         await self._handle(words, since)
 
@@ -249,7 +249,7 @@ class App:
             url = os.environ.get("LETO_MODEL_URL", "https://api.sarvam.ai")
             prism = Prism(url, self.key)
             if os.environ.get("LETO_VOICE") != "0":
-                self.voice = Voice(url, self.key, self.language)
+                self.voice = Voice(url, self.key, self.language, prism)
             model = ChatModel(
                 url, self.key,
                 os.environ.get("LETO_MODEL") or "deepseekv4.1-flash-1017-interactive",
@@ -277,7 +277,7 @@ class App:
         hint = f"Hold {self.talk_key} and talk" if self.key else "No Sarvam key yet"
         if self.eyes:
             threading.Thread(target=self._open_eyes, name="open-eyes", daemon=True).start()
-        self.overlay.status(f"Leto is ready. {hint}. Ctrl+Alt+K to type.", "done")
+        self.overlay.status(f"{hint}. Ctrl+Alt+K to type.", "ready")
         print(f"Leto is running. {hint}. Ctrl+Alt+K types instead, Esc cancels, Ctrl+C here quits.")
         try:
             self.overlay.run()

@@ -9,16 +9,18 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
+from PIL import ImageTk
 
+from . import look
 from .gaze import Eyes, GazeFilter
 from .geometry import Display, EyeModel
 
 log = logging.getLogger(__name__)
-_BACK, _INK, _DIM, _DOT, _MOVE, _CHECK = "#14110d", "#fff4e0", "#a8977c", "#ff7a1a", "#f2c14e", "#19c2a8"
+_BACK, _INK, _DIM, _DOT, _MOVE, _CHECK = look.ABYSS, look.PALE, look.MOON, look.SCARLET, "#a77bd0", look.PREY
 _SETTLE, _HOLD, _PATIENCE = 0.75, 0.8, 1.6
 """Seconds for the eyes to arrive at a dot, to measure them, and to wait longer if they are still moving."""
 _MOVING, _MOVING_LONGEST = 6.0, 18.0
-"""A yellow dot takes at least the first, and up to the second until the head has really moved."""
+"""A violet dot takes at least the first, and up to the second until the head has really moved."""
 _READING = 1.9
 _STILL = np.array([0.008, 0.006, 0.02, 0.02])
 """The most ex, ey, yaw and pitch may drift between the two halves of a measurement."""
@@ -156,6 +158,7 @@ class Calibration:
         window.attributes("-topmost", True)
         self._canvas = tk.Canvas(window, background=_BACK, highlightthickness=0)
         self._canvas.pack(fill="both", expand=True)
+        self._night = ImageTk.PhotoImage(look.night(display.width, display.height), master=root)
         window.bind("<space>", lambda _: self._begin())
         window.bind("<Escape>", lambda _: self._finish(None))
         window.update_idletasks()
@@ -165,9 +168,10 @@ class Calibration:
     def _write(self, title: str, body: str) -> None:
         middle = self._display.width // 2, self._display.height // 2
         self._canvas.delete("all")
-        self._canvas.create_text(*middle, text=title, fill=_INK, font=("Bahnschrift SemiBold", 30), anchor="s")
+        self._canvas.create_image(0, 0, image=self._night, anchor="nw")
+        self._canvas.create_text(*middle, text=title, fill=_INK, font=(look.family("display"), 60), anchor="s")
         self._canvas.create_text(
-            middle[0], middle[1] + 24, text=body, fill=_DIM, font=("Bahnschrift", 15), anchor="n", justify="center"
+            middle[0], middle[1] + 24, text=body, fill=_DIM, font=(look.family("text"), 15), anchor="n", justify="center"
         )
 
     def _welcome(self) -> None:
@@ -177,9 +181,9 @@ class Calibration:
         seen = sum(eyes is not None for _, eyes in recent)
         good = bool(recent) and seen > 0.7 * len(recent)
         self._write(
-            "Look at each dot until it closes",
-            "Orange dots: sit comfortably and just move your eyes.\n"
-            "Yellow dots: keep your eyes on the dot while you move your head.\n"
+            "follow the lights.",
+            "Look at each dot until it closes.\n\nRed dots: sit comfortably and just move your eyes.\n"
+            "Violet dots: keep your eyes on the dot while you move your head.\n"
             "Green dots: follow the note, then look. These are the test.\n\n"
             + ("I can see your eyes. Press Space to start, Esc to leave." if good
                else "I cannot see your eyes yet. Check the light and the camera shutter."),
@@ -195,7 +199,7 @@ class Calibration:
         if self._over:
             return
         if len(self._recorded) == len(self._steps):
-            self._write("Working it out…", "")
+            self._write("it learns your eyes.", "")
             self._window.after(50, self._solve)
             return
         self._step = self._steps[len(self._recorded)]
@@ -236,13 +240,13 @@ class Calibration:
         if moving and passed > self._settle:
             verb = "turn" if "turn" in self._step.note else "nod" if "nod" in self._step.note else "lean"
             text = {"turn": "keep turning", "nod": "keep nodding", "lean": "keep leaning"}[verb] if amount >= 0.5 else f"{verb} more"
-            self._canvas.create_text(x, y + 46, text=text, fill=_MOVE, font=("Bahnschrift SemiBold", 15), anchor="n")
+            self._canvas.create_text(x, y + 46, text=text, fill=_MOVE, font=(look.family("text"), 15), anchor="n")
         # The note goes away before measuring starts, or the eyes would be on it.
         if self._step.note and passed < self._settle - 0.6:
             below = y < self._display.height * 0.6
             left = min(max(x, 380), self._display.width - 380)
             self._canvas.create_text(
-                left, y + (60 if below else -60), text=self._step.note, fill=_INK, font=("Bahnschrift SemiBold", 20),
+                left, y + (60 if below else -60), text=self._step.note, fill=_INK, font=(look.family("text"), 20),
                 anchor="n" if below else "s", justify="center",
             )
         self._window.after(16, self._animate)
@@ -273,8 +277,8 @@ class Calibration:
         result = replace(measured, gaze_map=fit(self._recorded, self._display, self._picture))
         log.info("eye model: %s", result.gaze_map.describe())
         self._write(
-            f"Usually within {result.error:.0f} pixels, even after you move",
-            f"Measured on {len(checks)} dots it was not taught. Worst: {result.worst:.0f} pixels.",
+            "it sees what you see.",
+            f"Usually within {result.error:.0f} pixels, even after you move. Measured on {len(checks)} dots it was not taught. Worst: {result.worst:.0f} pixels.",
         )
         self._window.after(2600, lambda: self._finish(result))
 

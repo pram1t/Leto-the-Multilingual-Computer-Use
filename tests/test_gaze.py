@@ -142,16 +142,16 @@ def test_colours_follow_confidence():
     grid[20:40, 10:30], grid[20:40, 60:80] = 0.2, 0.7
     picture = paint(grid, SCREEN)
     b, g, r, a = picture[600, 400]
-    assert g > r and a > 0
+    assert b > r > g and a > 0
     b, g, r, a = picture[600, 1400]
-    assert r > 3 * int(g) and max(b, g, r) <= a
+    assert r > 1.8 * int(g) and r > 1.8 * int(b) and max(b, g, r) <= a
 
 
-def test_a_doubtful_guess_shows_green_and_no_more():
+def test_a_doubtful_guess_shows_violet_and_no_more():
     grid = np.full((60, 96), 0.01)
     grid[30, 40] = 0.05
     raised = at_least_faint(grid)
-    assert raised.max() == pytest.approx(0.2) and raised.max() < next(s[0] for s in STOPS if s[1] > 200)
+    assert raised.max() == pytest.approx(0.2) and raised.max() < next(s[0] for s in STOPS if s[1] > 140)
     sure = np.full((60, 96), 0.5)
     assert at_least_faint(sure) is sure
 

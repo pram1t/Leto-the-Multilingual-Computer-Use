@@ -10,6 +10,7 @@ import time
 import httpx
 
 from . import record
+from .prism import Prism
 
 log = logging.getLogger(__name__)
 RATE = 24_000
@@ -46,7 +47,7 @@ def language_of(text: str, heard: str = "") -> str:
 def speakable(text: str) -> str:
     text = re.sub(r"https?://\S+", " ", text)
     text = re.sub(r"[*_`#|<>]+", " ", text)
-    text = " ".join(text.split())
+    text = re.sub(r" +([:;,.!?।])", r"\1", " ".join(text.split()))
     if len(text) <= _LONGEST:
         return text
     cut = text[:_LONGEST]
@@ -68,9 +69,10 @@ def question(text: str, heard: str) -> str:
 class Voice:
     """Call from the event loop only."""
 
-    def __init__(self, url: str, key: str, heard: str) -> None:
+    def __init__(self, url: str, key: str, heard: str, prism: Prism | None = None) -> None:
         self._url = f"{url}/text-to-speech/stream"
         self._client = httpx.AsyncClient(headers={"api-subscription-key": key}, timeout=httpx.Timeout(15, connect=5))
+        self._other, self._prism = f"{url}/transliterate", prism
         self.heard = heard
         """The language they last spoke."""
         self._task: asyncio.Task | None = None
@@ -83,14 +85,36 @@ class Voice:
         if text := speakable(text):
             self._task = asyncio.get_running_loop().create_task(self._speak(text))
 
+    async def finished(self) -> None:
+        if self._task is not None:
+            await asyncio.wait([self._task])
+
     def hush(self) -> None:
         if self._task is not None:
             self._task.cancel()
             self._task = None
 
+    async def _in_its_script(self, text: str) -> str:
+        """Hindi in Latin letters, read by the English voice, is hard to follow. The model writes it now and then, whatever
+        it is told, so it is put into its own script here."""
+        if self._prism is None or self.heard == "en-IN" or language_of(text) != "en-IN" or not await self._prism.not_english(text):
+            return text
+        with record.timer() as took:
+            try:
+                answer = await self._client.post(self._other, json={
+                    "input": text, "source_language_code": "auto", "target_language_code": self.heard}, timeout=3)
+                answer.raise_for_status()
+                changed = answer.json()["transliterated_text"] or text
+            except (httpx.HTTPError, ValueError, KeyError) as error:
+                log.warning("transliteration: %r", error)
+                changed = text
+        record.note("transliterated", text=text, into=changed, ms=took.ms)
+        return changed
+
     async def _speak(self, text: str) -> None:
         import sounddevice
 
+        text = await self._in_its_script(text)
         language = language_of(text, self.heard)
         body = {"text": text, "language_code": language, "speaker": _SPEAKERS[language], "model": "bulbul:v4-flash",
                 "output_audio_codec": "linear16", "speech_sample_rate": RATE}

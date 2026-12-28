@@ -6,8 +6,10 @@ import ctypes
 import io
 import os
 import re
+import subprocess
 import threading
 import time
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -15,6 +17,7 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, TypeVar
 
 from .vendor.skydive import windows_input as win
@@ -126,7 +129,8 @@ def rect_of(window: int) -> Rect:
     return r.left, r.top, r.right, r.bottom
 
 
-def app_of(window: int) -> str:
+def program_of(window: int) -> str:
+    """The path of the program a window belongs to."""
     process = kernel32.OpenProcess(0x1000, False, win._process_of(window) or 0)
     if not process:
         return ""
@@ -134,9 +138,13 @@ def app_of(window: int) -> str:
         size = wintypes.DWORD(1024)
         path = ctypes.create_unicode_buffer(1024)
         ok = kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
-        return Path(path.value).stem if ok else ""
+        return path.value if ok else ""
     finally:
         kernel32.CloseHandle(process)
+
+
+def app_of(window: int) -> str:
+    return Path(program_of(window)).stem
 
 
 def exists(window: int) -> bool:
@@ -582,13 +590,33 @@ def _window_text(window: int, limit: int, seconds: float) -> str:
     return "\n".join(lines)[:limit]
 
 
+def _found(window: int, kind: int) -> list[Any]:
+    import uiautomation as auto
+    from uiautomation.uiautomation import _AutomationClient
+
+    client = _AutomationClient.instance().IUIAutomation
+    found = client.ElementFromHandle(window).FindAll(
+        4, client.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, kind))
+    return [auto.Control.CreateControlFromElement(found.GetElement(i)) for i in range(found.Length)]
+
+
+def _document(window: int) -> Any | None:
+    """The page itself. Browsers also have small documents of their own, and pages have frames: the largest is meant."""
+    import uiautomation as auto
+
+    def size(document: Any) -> int:
+        r = document.BoundingRectangle
+        return max(r.width(), 0) * max(r.height(), 0)
+
+    return max((d for d in _found(window, auto.ControlType.DocumentControl) if not d.IsOffscreen), key=size, default=None)
+
+
 def _page_text(window: int, limit: int) -> str:
     """All of a web page or document at once, what is scrolled away included."""
     import uiautomation as auto
 
-    root = auto.ControlFromHandle(window)
-    document = root.DocumentControl(searchDepth=14) if root else None
-    if document is None or not document.Exists(0.3, 0.1):
+    document = _document(window)
+    if document is None:
         return ""
     pattern = document.GetPattern(auto.PatternId.TextPattern)
     return re.sub(r"\s*\n\s*", "\n", pattern.DocumentRange.GetText(limit)).strip() if pattern else ""
@@ -597,8 +625,8 @@ def _page_text(window: int, limit: int) -> str:
 PAGE = 6000
 
 
-def read_page(window: int, page: int = 1, patience: float = 6.0) -> tuple[str, int]:
-    """(that part of the text in the window, how many parts there are); 0 parts if it took longer than `patience`."""
+def whole_text(window: int, patience: float = 6.0) -> str | None:
+    """All the text in the window; None if it took longer than `patience`."""
     ends = time.monotonic() + patience
     whole = ""
     try:
@@ -607,9 +635,17 @@ def read_page(window: int, page: int = 1, patience: float = 6.0) -> tuple[str, i
             left = max(ends - time.monotonic(), 0.2)
             whole = _on_uia(_window_text, window, 5 * PAGE, min(left * 0.7, 2.5), timeout=left, thread=text_thread) or whole
     except TimeoutError:
-        return "", 0
+        return None
     except Exception:
         pass
+    return whole
+
+
+def read_page(window: int, page: int = 1, patience: float = 6.0) -> tuple[str, int]:
+    """(that part of the text in the window, how many parts there are); 0 parts if it took longer than `patience`."""
+    whole = whole_text(window, patience)
+    if whole is None:
+        return "", 0
     parts = max(-(-len(whole) // PAGE), 1)
     page = min(max(page, 1), parts)
     return whole[(page - 1) * PAGE : page * PAGE], parts
@@ -620,6 +656,285 @@ def window_text(window: int, limit: int = 5000, seconds: float = 1.2) -> str:
         return _on_uia(_window_text, window, limit, seconds, timeout=seconds + 3)
     except Exception:
         return ""
+
+
+# Showing a place on a page
+
+
+def _bare(text: str) -> str:
+    return re.sub(r"[\s\u200b-\u200f\ufeff\u00ad]+", "", text).casefold()
+
+
+def _pieces(document: Any) -> list[tuple[str, Any]]:
+    """Every piece of text in a page, in order. The browsers' own search for a text returns a wrong place in long pages."""
+    import uiautomation as auto
+    from uiautomation.uiautomation import _AutomationClient
+
+    client = _AutomationClient.instance().IUIAutomation
+    request = client.CreateCacheRequest()
+    request.AddProperty(auto.PropertyId.NameProperty)
+    request.TreeFilter = client.RawViewCondition  # the usual view leaves out the words inside links and buttons
+    found = document.Element.FindAllBuildCache(
+        4, client.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, auto.ControlType.TextControl), request)
+    return [(_bare(piece.CachedName or ""), piece) for piece in (found.GetElement(i) for i in range(found.Length))]
+
+
+def _place_of(document: Any, text: str) -> list[Any]:
+    """The pieces that text stands in, wherever it was first seen in a visible size. A long beginning of it will do: the
+    rest may have been read from something that is no text."""
+    import uiautomation as auto
+
+    pieces = _pieces(document)
+    whole = "".join(bare for bare, _ in pieces)
+    starts = [0]
+    for bare, _ in pieces:
+        starts.append(starts[-1] + len(bare))
+    words = text.split()
+    lines = sorted(text.splitlines(), key=len, reverse=True)
+    for wanted in dict.fromkeys(map(_bare, [text, *lines[:2], *(" ".join(words[:n]) for n in (12, 8, 5) if len(words) > n)])):
+        if len(wanted) < 3:
+            continue
+        at = -1
+        for _ in range(40):
+            if (at := whole.find(wanted, at + 1)) < 0:
+                break
+            first, last = bisect_right(starts, at) - 1, bisect_left(starts, at + len(wanted))
+            place = [auto.Control.CreateControlFromElement(piece) for bare, piece in pieces[first:last] if bare]
+            r = place[0].BoundingRectangle
+            if r.width() > 3 and r.height() > 3:  # texts for screen readers have no size
+                return place
+    return []
+
+
+def _around(place: list[Any], page: Rect) -> Rect | None:
+    """Where the text is on the screen now, with the row or card it stands in."""
+    lines = [r for r in (piece.BoundingRectangle for piece in place) if r.width() > 3 and r.height() > 3]
+    if not lines:
+        return None
+    box = (min(r.left for r in lines), min(r.top for r in lines), max(r.right for r in lines), max(r.bottom for r in lines))
+    control = place[0].GetParentControl()
+    for _ in range(8):
+        if control is None:
+            break
+        r = control.BoundingRectangle
+        if r.height() > 0.4 * (page[3] - page[1]):
+            break
+        if r.left <= box[0] and r.top <= box[1] and r.right >= box[2] and r.bottom >= box[3]:
+            box = (r.left, r.top, r.right, r.bottom)
+        control = control.GetParentControl()
+    return box
+
+
+def _show_text(window: int, text: str) -> Rect:
+    import uiautomation as auto
+
+    document = _document(window)
+    place = _place_of(document, text) if document is not None else []
+    if not place:
+        raise DesktopError("that text is not on the page as given; copy a few words exactly as read_window gave them")
+    r = document.BoundingRectangle
+    page = (r.left, r.top, r.right, r.bottom)
+    high = max(page[3] - page[1], 1)
+
+    def settled() -> Rect | None:
+        before: Rect | None = None
+        for _ in range(14):  # pages may glide
+            time.sleep(0.12)
+            now = _around(place, page)
+            if now is not None and now == before:
+                break
+            before = now
+        return before
+
+    def off(box: Rect | None) -> bool:
+        return box is None or box[1] < page[1] + 0.1 * high or box[3] > page[3] - 0.1 * high
+
+    box = _around(place, page)
+    if off(box):
+        scroller = place[0].GetPattern(auto.PatternId.ScrollItemPattern)
+        if scroller is not None:
+            scroller.ScrollIntoView(0)
+            box = settled()
+        # Still at an edge, where it may lie under a header of the page: turn the wheel for the rest.
+        if box is not None and off(box) and (far := (box[1] + box[3]) / 2 - (page[1] + 0.45 * high)):
+            try:
+                x = min(max((box[0] + box[2]) // 2, page[0] + 20), page[2] - 20)
+                scroll(x, round(page[1] + 0.5 * high), min(max(round(far / 100), -20), 20))
+                box = settled()
+            except (DesktopError, win.InputError):
+                pass
+    if box is None or box[3] <= page[1] + 5 or box[1] >= page[3] - 5:
+        raise DesktopError("found it on the page, but it could not be scrolled into view")
+    return max(box[0], page[0]), max(box[1], page[1]), min(box[2], page[2]), min(box[3], page[3])
+
+
+def show_text(window: int, text: str) -> Rect:
+    """Scroll to that text in a page or document; returns where it is on the screen then."""
+    if not in_front(window):
+        activate(window)
+    try:
+        return _on_uia(_show_text, window, text, timeout=8, thread=text_thread)
+    except (DesktopError, win.InputError):
+        raise
+    except Exception as error:
+        raise DesktopError("this window does not let its text be found") from error
+
+
+# Web pages
+
+
+def _page_now(window: int) -> tuple[str, str, str]:
+    """(address, title, text) of the page in front in a browser window"""
+    import uiautomation as auto
+
+    document = _document(window)
+    if document is None:
+        return "", "", ""
+    value = document.GetPattern(auto.PatternId.ValuePattern)
+    return (value.Value or "" if value else ""), (document.Name or "").strip(), _page_text(window, 200_000)
+
+
+def page_now(window: int, timeout: float = 5.0) -> tuple[str, str, str]:
+    try:
+        return _on_uia(_page_now, window, timeout=timeout, thread=text_thread)
+    except Exception:
+        return "", "", ""
+
+
+def _page_links(window: int) -> list[tuple[str, str]]:
+    import uiautomation as auto
+    from uiautomation.uiautomation import _AutomationClient
+
+    document = _document(window)
+    if document is None:
+        return []
+    client, wanted = _AutomationClient.instance().IUIAutomation, auto.PropertyId
+    request = client.CreateCacheRequest()
+    request.AddProperty(wanted.NameProperty)
+    request.AddProperty(wanted.ValueValueProperty)
+    found = document.Element.FindAllBuildCache(
+        4, client.CreatePropertyCondition(wanted.ControlTypeProperty, auto.ControlType.HyperlinkControl), request)
+    links: dict[str, str] = {}
+    for i in range(found.Length):
+        link = found.GetElement(i)
+        name, address = " ".join((link.CachedName or "").split()), str(link.GetCachedPropertyValue(wanted.ValueValueProperty) or "")
+        if address.startswith("http") and len(address) <= 220 and len(name) > len(links.get(address, "")):
+            links[address] = name
+    return [(name, address) for address, name in links.items()]
+
+
+def links(window: int, here: str) -> list[tuple[str, str]]:
+    """(words, address) of the links on the page in front: those that lead to other sites first, then the ones that say most."""
+    try:
+        found = _on_uia(_page_links, window, timeout=4, thread=text_thread)
+    except Exception:
+        return []
+    host = urlsplit(here).hostname
+    return sorted(found, key=lambda link: (urlsplit(link[1]).hostname == host, -min(len(link[0]), 60)))
+
+
+def is_browser(window: int) -> bool:
+    return app_of(window).lower() in _BROWSERS | {"firefox"}
+
+
+def open_page(address: str, window: int | None, patience: float = 9.0) -> tuple[int, str, str, str]:
+    """Open a web address in a new tab and wait until it can be read: (window, address, title, text)."""
+    parts = urlsplit(address)
+    if parts.scheme not in ("http", "https") or not parts.hostname or re.search(r"\s", address):
+        raise DesktopError(f"not a web address: {address[:80]!r}")
+    before = ""
+
+    def old(now: str) -> bool:
+        """Still the page that was there before, and not because the same one was asked for."""
+        return now == before and address.rstrip("/") != before.rstrip("/")
+
+    if window is not None:
+        activate(window)  # a browser opens it in the window used last
+        before = page_now(window, 2)[0]
+        subprocess.Popen([program_of(window), address])
+    else:
+        os.startfile(address)
+    began, last = time.monotonic(), -1
+    place, now, title, text = window or 0, "", "", ""
+    while time.monotonic() - began < patience:
+        time.sleep(0.35)
+        front = user32.GetForegroundWindow()
+        if front and is_browser(front):
+            place = front
+        if not place:
+            continue
+        now, title, text = page_now(place)
+        if not now.startswith("http") or old(now) or now == before and time.monotonic() - began < 3:
+            last = -1
+            continue
+        if len(text) >= 200 and abs(len(text) - last) <= len(text) * 0.02:
+            break
+        last = len(text)
+    if not now.startswith("http") or old(now):
+        raise DesktopError(f"{parts.hostname} did not open")
+    return place, now, title, text
+
+
+def open_more(addresses: list[str], window: int, patience: float = 9.0) -> list[tuple[str, str, str, list[tuple[str, str]]]]:
+    """Several web pages in new tabs, all loading at the same time: (address, title, text, links) of each, in that order.
+    The first is in front afterwards."""
+    for address in addresses:
+        parts = urlsplit(address)
+        if parts.scheme not in ("http", "https") or not parts.hostname or re.search(r"\s", address):
+            raise DesktopError(f"not a web address: {address[:80]!r}")
+    activate(window)
+    program, before = program_of(window), page_now(window, 2)[0]
+    for address in addresses:
+        subprocess.Popen([program, address])
+        time.sleep(0.3)  # so that they stand in this order
+    began, found = time.monotonic(), []
+    for number in range(len(addresses)):  # from the last, which is in front, back to the first
+        last, page = -1, ("", "", "")
+        while time.monotonic() - began < patience + 2 * number:
+            page = page_now(window)
+            if page[0].startswith("http") and page[0] != before:
+                if len(page[2]) >= 200 and abs(len(page[2]) - last) <= len(page[2]) * 0.02:
+                    break
+                last = len(page[2])
+            time.sleep(0.3)
+        good = page[0].startswith("http") and page[0] != before
+        found.append((*page, links(window, page[0])) if good else ("", "", "", []))
+        before = page[0]
+        if number < len(addresses) - 1:
+            press("ctrl+shift+tab")
+            time.sleep(0.25)
+    return found[::-1]
+
+
+def show_tab(window: int, title: str) -> None:
+    """Bring a tab opened before to the front."""
+    import uiautomation as auto
+
+    def tab() -> Rect | None:
+        for item in _found(window, auto.ControlType.TabItemControl):
+            if title and (item.Name or "").strip().startswith(title[:60]):
+                r = item.BoundingRectangle
+                return r.left, r.top, r.right, r.bottom
+        return None
+
+    if not in_front(window):
+        activate(window)
+    if title and title_of(window).startswith(title[:60]):
+        return
+    try:
+        place = _on_uia(tab)
+    except Exception:
+        place = None
+    if place is None:
+        raise DesktopError(f"the tab {title[:60]!r} is not there any more")
+    click((place[0] + place[2]) // 2, (place[1] + place[3]) // 2)
+    left, top, _, bottom = rect_of(window)
+    try:
+        _check(_keys.refuses_point(left + 24, (top + bottom) // 2))
+        _keys.move(left + 24, (top + bottom) // 2, None)  # left on the tab, the mouse brings up a card over the page
+    except (DesktopError, win.InputError):
+        pass
+    time.sleep(0.3)
 
 
 # Opening

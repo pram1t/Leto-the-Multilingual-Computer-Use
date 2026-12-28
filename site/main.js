@@ -1,5 +1,4 @@
-// Set this once the code is public; until then the button stays hidden.
-const CODE_URL = "";
+const CODE_URL = "https://github.com/pram1t/Leto-the-Multilingual-Computer-Use";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const $ = (selector) => document.querySelector(selector);
@@ -11,8 +10,17 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const SCENES = ["art/1-arrival.webp", "art/2-hunt.webp", "art/3-flight.webp", "art/4-silence.webp"];
 const FOCUS = [[0.8, 1], [0.48, 1], [0.52, 1], [0.5, 1]]; // what a narrow screen keeps
+const GROUND = [0.915, 0.91, 0.955, 0.935]; // the pictures fade to black below this, so it stays off screen
+const SIDE = 0.018; // and the same at their sides
 const FIREFLIES = [6, 3, 1, 0];
 const EYES = [0.604, 0.455];
+/* Everything green in each picture: centre and size, as shares of it. Near these the light turns to blood. */
+const PREY = [
+  [[0.211, 0.858, 0.035, 0.04]],
+  [[0.857, 0.762, 0.03, 0.05], [0.46, 0.8, 0.04, 0.1], [0.5, 0.68, 0.035, 0.065], [0.535, 0.58, 0.035, 0.055], [0.572, 0.525, 0.03, 0.035]],
+  [[0.602, 0.872, 0.036, 0.036], [0.525, 0.885, 0.05, 0.018]],
+  [[0.498, 0.867, 0.045, 0.045]],
+];
 const END = [0.45, 0.95]; // through the last stretch, where the bow scene dissolves into the nest
 
 const VERTEX = `#version 300 es
@@ -26,6 +34,8 @@ uniform vec2 uView, uLook;
 uniform float uMix, uCell, uTime, uDim, uLight, uEyes;
 uniform vec2 uEyeAt;
 uniform vec3 uFly[6];
+uniform vec2 uShift;           // how far the nearest things have moved
+uniform float uBlood;
 out vec4 color;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2. + a.y * a.y * .75); }
@@ -43,6 +53,10 @@ vec3 picture(sampler2D t, vec4 r, vec2 p) {
   }
   return texture(t, uv).rgb;
 }
+vec2 depth(vec2 p) {           // what is near moves more than what is far
+  vec2 v = p / uView;
+  return p - uShift * min(smoothstep(.35, .98, v.y) + .7 * pow(abs(v.x - .5) * 2., 3.), 1.);
+}
 float box(vec2 a, vec2 b, float s) { vec2 d = abs(a - b); return step(max(d.x, d.y), s); }
 
 void main() {
@@ -51,12 +65,14 @@ void main() {
   float d = bayer(cell);
 
   float edge = uMix * 1.5 - .25 + (at.y / uView.y - .5) * .5;   // the ground changes first
-  vec3 c = d < edge ? picture(uB, uRectB, p) : picture(uA, uRectA, p);
+  vec2 q = depth(p);
+  vec3 c = d < edge ? picture(uB, uRectB, q) : picture(uA, uRectA, q);
 
   float near = exp(-dot(at - uLook, at - uLook) / (uView.y * uView.y * .035));
   float lit = floor(near * 4. + d) / 4.;                         // light falls off in dither, not in a blur
   c *= uDim * (1. + lit * uLight * 2.4);
-  c += lit * uLight * vec3(.022, .009, .034);
+  c *= mix(vec3(1.), vec3(1.55, .38, .5), lit * uBlood);
+  c += lit * uLight * mix(vec3(.022, .009, .034), vec3(.1, .006, .016), uBlood);
 
   vec2 gap = max(abs(p - uWords.xy) - uWords.zw, 0.);
   c *= mix(.22, 1., smoothstep(0., uView.y * .11, length(gap)));
@@ -120,6 +136,7 @@ function load(url) {
 
 function plain() { // no WebGL: the pictures alone, changed as you scroll
   canvas.remove();
+  stage.style.bottom = "-10vh"; // hides the black under the pictures
   const draw = () => {
     const s = story();
     const scene = s.a + (s.mix > 0.5 ? 1 : 0);
@@ -178,9 +195,10 @@ async function forest() {
   };
   const rect = (scene, zoom) => {
     const w = canvas.width, h = canvas.height, [fx] = FOCUS[scene];
-    const tall = scene === 0 && w < h * 0.75 ? 0.6 : 1; // on a phone the ridge sits below the words
-    const wide = Math.max(w, h * 1.5 * tall) * zoom, high = wide / 1.5;
-    return [clamp(w / 2 - wide * fx, w - wide, 0), h - high, wide, high]; // the ground stays at the bottom
+    const tall = scene === 0 && w < h ? 0.6 : 1; // on a tall screen the ridge sits below the words
+    const wide = Math.max(w / (1 - 2 * SIDE), h * 1.5 * tall / GROUND[scene]) * zoom, high = wide / 1.5;
+    const spare = calm.matches ? 0 : h * 0.024; // room for the depth to move in
+    return [clamp(w / 2 - wide * fx, w - wide * (1 - SIDE) + spare, -wide * SIDE - spare), h - high * GROUND[scene] + spare * 0.6, wide, high]; // the ground stays at the bottom
   };
   const on = (r, [u, v]) => [r[0] + u * r[2], r[1] + v * r[3]];
 
@@ -190,7 +208,8 @@ async function forest() {
     look.tx = e.clientX; look.ty = e.clientY; look.moved = performance.now();
   }, { passive: true });
 
-  let past = 0, seen = -1;
+  const shift = [0, 0];
+  let blood = 0, past = 0, seen = -1;
   const frame = (now) => {
     requestAnimationFrame(frame);
     const still = calm.matches;
@@ -206,8 +225,9 @@ async function forest() {
 
     const a = s.a, b = a + 1, mix = s.mix;
     const scene = mix > 0.5 ? b : a;
-    const deep = (i) => 1 + (still ? 0 : 0.05 * clamp(i === a ? s.mix : 0));
-    const ra = rect(a, deep(a)), rb = rect(b, 1);
+    const room = still ? 1 : 1.05;
+    const deep = (i) => room + (still ? 0 : 0.05 * clamp(i === a ? s.mix : 0));
+    const ra = rect(a, deep(a)), rb = rect(b, room);
     [[0, a], [1, b]].forEach(([unit, i]) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, textures[i]); });
     gl.uniform1i(at.uA, 0); gl.uniform1i(at.uB, 1);
     gl.uniform4fv(at.uRectA, ra); gl.uniform4fv(at.uRectB, rb);
@@ -224,6 +244,14 @@ async function forest() {
     const here = scene === a ? ra : rb;
     gl.uniform1f(at.uEyes, scene === 1 ? 1 : 0);
     gl.uniform2fv(at.uEyeAt, on(here, EYES));
+    const close = Math.min(...PREY[scene].map((spot) => { const [x, y] = on(here, spot); return Math.hypot(x - look.x * ratio, y - look.y * ratio); })) / canvas.height;
+    blood += (1 - smooth(0.08, 0.5, close) - blood) * ease;
+    gl.uniform1f(at.uBlood, blood);
+    const lean = still ? 0 : canvas.height;
+    shift[0] += (lean * 0.045 * (0.5 - look.tx / innerWidth) - shift[0]) * 0.07;
+    shift[1] += (lean * 0.018 * (0.5 - look.ty / innerHeight) - shift[1]) * 0.07;
+    gl.uniform2fv(at.uShift, shift);
+
     const flies = new Float32Array(18), awake = FIREFLIES[scene];
     for (let i = 0; i < awake; i++) {
       const q = i * 2.4;

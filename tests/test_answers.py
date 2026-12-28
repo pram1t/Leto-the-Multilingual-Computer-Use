@@ -38,7 +38,7 @@ class Model:
     def __init__(self, *replies):
         self.replies, self.seen = list(replies), []
 
-    async def respond(self, messages, tools, on_call, on_text):
+    async def respond(self, messages, tools, on_call, on_text, think="none"):
         self.seen.append(messages)
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
@@ -288,7 +288,7 @@ def test_it_gives_up_instead_of_going_round_in_circles(monkeypatch):
     again = Reply(calls=[ToolCall("1", "open_app", {"name": "Chrome"})])
     model = Model(*[again] * 20)
     line = asyncio.run(Engine(PointerHistory(), Face(), Keys(), model).handle(words("chrome kholo")))
-    assert "atak" in line and "would not bring" in line and len(model.seen) == 5
+    assert "stuck" in line and "would not bring" in line and len(model.seen) == 5
 
 
 def test_what_was_heard_is_kept(monkeypatch, tmp_path):
@@ -402,11 +402,11 @@ def test_letters_lost_to_the_talk_key_are_typed_again(monkeypatch):
 def test_an_interrupted_task_stays_open_until_done(quiet):
     async def check():
         class Slow(Model):
-            async def respond(self, *a):
+            async def respond(self, *a, **k):
                 if not self.seen:
                     self.seen.append(a[0])
                     await asyncio.sleep(5)
-                return await super().respond(*a)
+                return await super().respond(*a, **k)
 
         model = Slow(Reply(text="ho gaya"), Reply(text="ok"))
         engine = Engine(PointerHistory(), Face(), Keys(), model)
@@ -465,3 +465,66 @@ def test_incognito_is_never_used_by_itself(monkeypatch, quiet):
     assert quiet == []
     asyncio.run(agent._perform(call))
     assert quiet == ["ctrl+shift+n"]
+
+
+def verdict(finished, missing=""):
+    return Reply(calls=[ToolCall("v", "verdict", {"finished": finished, "missing": missing})])
+
+
+def planned(*states):
+    return Reply(calls=[ToolCall("p", "plan", {"points": [{"what": f"point {i}", "state": s} for i, s in enumerate(states)]})])
+
+
+def test_unfinished_work_is_sent_back_before_they_hear_of_it(quiet):
+    model = Model(planned("open", "open"), Reply(text="ho gaya"), verdict(False, "the second part was never opened"),
+                  planned("met", "met"), Reply(text="sach mein ho gaya"), verdict(True))
+    line = asyncio.run(Engine(PointerHistory(), Face(), Keys(), model).handle(words("dono dhoondo")))
+    assert line == "sach mein ho gaya" and not model.replies
+    assert "never opened" in str(model.seen[3])
+
+
+def test_the_check_does_not_go_on_for_ever(quiet):
+    model = Model(planned("open"), Reply(text="1"), verdict(False, "x"), Reply(text="2"), verdict(False, "x"), Reply(text="3"))
+    assert asyncio.run(Engine(PointerHistory(), Face(), Keys(), model).handle(words("dhoondo"))) == "3"
+
+
+def test_a_short_job_is_not_checked(quiet):
+    model = Model(Reply(calls=[ToolCall("1", "press_key", {"keys": "f5", "final": False})]), Reply(text="ho gaya"))
+    assert asyncio.run(Engine(PointerHistory(), Face(), Keys(), model).handle(words("refresh karo"))) == "ho gaya"
+
+
+def test_an_answer_goes_on_with_the_task_that_asked(quiet):
+    async def check():
+        model = Model(Reply(calls=[ToolCall("1", "ask", {"question": "Kis size mein?"})]), Reply(text="ok"), Reply(text="ok"))
+        engine = Engine(PointerHistory(), Face(), Keys(), model)
+        assert await engine.handle(words("joote dhoondo")) == "Kis size mein?"
+        await engine.handle(words("nau number"))
+        await engine.handle(words("aur kuch"))
+        return [str(m) for m in model.seen]
+
+    _, second, third = asyncio.run(check())
+    assert "STILL OPEN" in second and "joote dhoondo" in second and "STILL OPEN" not in third
+
+
+def test_nothing_waits_for_wmi():
+    import platform
+
+    with pytest.raises(OSError):
+        platform._wmi_query("CPU", "Architecture")
+    assert platform.system() == "Windows"
+
+
+def test_what_only_they_know_is_asked_before_anything_is_done(quiet, monkeypatch):
+    opened = []
+    monkeypatch.setattr(desktop, "open_app", lambda *a: opened.append(a) or "opened")
+    points = [{"what": "a good one is found", "state": "open"}]
+    both = Reply(calls=[ToolCall("1", "plan", {"points": points, "only_they_know": "Kitne tak ka?"}),
+                        ToolCall("2", "open_app", {"name": "Edge"})])
+
+    async def check():
+        engine = Engine(PointerHistory(), Face(), Keys(), Model(both, both, Reply(text="mil gaya"), verdict(True)))
+        assert await engine.handle(words("ek dhoondo")) == "Kitne tak ka?" and not opened
+        assert await engine.handle(words("paanch hazaar")) == "mil gaya"  # asked once, not again
+        assert len(opened) == 1
+
+    asyncio.run(check())

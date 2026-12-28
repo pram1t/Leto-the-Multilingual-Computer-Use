@@ -243,3 +243,13 @@ def test_a_busy_model_is_asked_again(monkeypatch):
     assert asyncio.run(check(2)) == (3, 1)
     with pytest.raises(ModelError, match="busy"):
         asyncio.run(check(9))
+
+
+def test_the_part_a_text_has_about_something():
+    from leto.passages import passages
+
+    text = "\n".join(["filler line about nothing"] * 300 + ["Climate", "Mean January low 1.7 °C", "Mean July high 19 °C"]
+                     + ["other words"] * 300 + ["The nearest airport is Bagdogra, 90 km away"] + ["end"] * 50)
+    assert "1.7 °C" in passages(text, "January temperature low") and "Bagdogra" in passages(text, "nearest airport")
+    assert len(passages(text, "January airport")) < 600 and passages(text, "zebra") == ""
+    assert "needle" in passages("word " * 2000 + "needle " + "word " * 2000, "needle")

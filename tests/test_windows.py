@@ -38,6 +38,9 @@ class Face:
     def clear(self):
         pass
 
+    def mark(self, shape):
+        pass
+
     def status(self, text, mood="idle"):
         self.lines.append((mood, text))
 
@@ -112,7 +115,7 @@ class Script:
     def __init__(self, *replies):
         self.replies, self.seen = list(replies), []
 
-    async def respond(self, messages, tools, on_call, on_text):
+    async def respond(self, messages, tools, on_call, on_text, think="none"):
         self.seen.append(messages[-1])
         reply = self.replies.pop(0)
         for call in reply.calls:
@@ -170,7 +173,7 @@ def test_esc_before_it_closes_changes_nothing(two_windows):
     history = PointerHistory()
     moving(history, a)
     run, _ = engine(history, Catcher(on_preview=True), calling(a, "close_window"))
-    assert "cancelled" in asyncio.run(run.handle(say("x y z", 0.4)))
+    assert "Cancelled" in asyncio.run(run.handle(say("x y z", 0.4)))
     assert desktop.exists(a.window)
 
 
@@ -274,7 +277,7 @@ def test_a_click_stops_the_model_but_moving_does_not():
         run.user_acted(action)
         return await task
 
-    assert "cancelled" in asyncio.run(check(UserAction.POINTER_BUTTON))
+    assert "Cancelled" in asyncio.run(check(UserAction.POINTER_BUTTON))
     assert asyncio.run(check(UserAction.POINTER_MOVE)) == "finished"
 
 

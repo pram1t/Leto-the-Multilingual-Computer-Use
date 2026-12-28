@@ -98,12 +98,13 @@ class ChatModel:
         tools: list[dict[str, Any]],
         on_call: Callable[[ToolCall], None],
         on_text: Callable[[str], None],
+        think: str = "none",
     ) -> Reply:
         for round_, wait in enumerate((*_WAITS, None), 1):
             busy: _Busy | None = None
             for model in self._models:
                 try:
-                    return await self._once(model, messages, tools, on_call, on_text)
+                    return await self._once(model, messages, tools, on_call, on_text, think)
                 except _Busy as error:  # refused before it began, so nothing has been done yet
                     log.info("%s: %s", model, error)
                     record.note("model_busy", model=model, round=round_, why=str(error))
@@ -115,10 +116,10 @@ class ChatModel:
             await asyncio.sleep(wait)
         raise AssertionError
 
-    async def _once(self, model: str, messages, tools, on_call, on_text) -> Reply:
+    async def _once(self, model: str, messages, tools, on_call, on_text, think) -> Reply:
         body = {
             "model": model, "messages": messages, "tools": tools, "tool_choice": "auto",
-            "stream": True, "stream_options": {"include_usage": True}, "temperature": 0.1, "max_tokens": 1500, "reasoning_effort": "none",
+            "stream": True, "stream_options": {"include_usage": True}, "temperature": 0.1, "max_tokens": 1500 if think == "none" else 4000, "reasoning_effort": think,
         }
         began, first_ms = time.perf_counter(), None
         reply = Reply()

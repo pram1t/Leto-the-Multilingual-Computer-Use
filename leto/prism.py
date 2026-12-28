@@ -23,12 +23,19 @@ _ANSWERED = {
         "something else": "They change the request, ask something, or want something else",
     },
 }
+_LANGUAGE = {
+    "type": "choice", "instructions": "Which language is this text in? Names of apps, places and things do not count.",
+    "criteria": {"english": "The sentence is English",
+                 "other": "The sentence is another language, such as Hindi or Tamil, written in Latin letters"},
+}
 _WANTED = {
     "wanted": {
         "type": "choice", "instructions": "What did the person want regarding the next step?",
         "criteria": {
             "carry_out": "They want this step carried out: they asked to send, tell, submit, accept, delete, rename, close "
                          "or open exactly this",
+            "sets_up": "It only sets up what they asked to find out and commits them to nothing: a filter, or a place or date "
+                       "for a check",
             "prepare_only": "They only want something written, drafted, filled in, added or looked up; this step goes "
                             "further than they asked",
             "not_wanted": "They asked a question, asked for something else, or said not to do this",
@@ -71,10 +78,15 @@ class Prism:
         option, share = max(found["answer"]["probabilities"].items(), key=lambda item: item[1])
         return option if share >= _SURE else None
 
+    async def not_english(self, text: str) -> bool:
+        """Whether text in Latin letters is sure to be another language."""
+        found = await self._decide("language", {"text": text}, {"language": _LANGUAGE})
+        return found is not None and found["language"]["probabilities"]["other"] >= _SURE
+
     async def objects(self, said: str, step: str) -> bool:
         """Whether this step clearly goes beyond what they said. It may only hold a step back, never allow one: it
         takes "write a reply" for "send it" too often."""
         found = await self._decide("next step", {"the person said": said, "the assistant's next step": step}, _WANTED)
         if found is None:
             return False
-        return found["wanted"]["probabilities"]["carry_out"] < 0.5 or found["upset"]["noul"] > 0.8
+        return (wanted := found["wanted"]["probabilities"])["carry_out"] + wanted["sets_up"] < 0.5 or found["upset"]["noul"] > 0.8

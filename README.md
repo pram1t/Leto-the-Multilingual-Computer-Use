@@ -44,8 +44,8 @@ teaches it your face in 3D. The last dots check it after you have moved. `--reca
 
 It works out where your head is, where your eyeballs sit in it, and where the line through each iris meets the
 screen. A Bayesian filter then keeps a probability for every spot, knowing that eyes either rest or jump.
-Colour is how sure it is that you are looking within 120 pixels of a spot: green a little, yellow about a third,
-red more than half. When it is very unsure, its best guess still shows as faint green. Clicks correct it as you
+The blob sits on its best guess, violet at the edge and red inside; the surer it is, the wider and brighter it burns.
+When it loses your eyes, the blob fades out. The model is not told the blob but the real, much wider map. Clicks correct it as you
 work.
 
 With `--eyes`, your gaze guides the model as you speak. It gets the whole screen with three zones drawn on it (red is
@@ -62,10 +62,17 @@ Camera pictures are measured in memory and dropped. `gaze_calibration.npz` holds
 2. Where you point and look is remembered as you talk. The sentence is cut into phrases wherever your attention moved.
 3. A Sarvam-hosted model gets your words, what you attended to in each phrase, the open windows, the text of the one
    you attended to, and the whole screen. It decides what you mean. There are no command words to learn.
-4. It acts through tools, which run while it is still writing the rest.
+4. It acts through tools, which run while it is still writing the rest. For anything longer than a step it first writes down
+   what must be true at the end, and keeps that list up to date with where it saw each point.
+   - **Scouts**: what can be looked up in separate pieces goes to up to five helpers at once, fewer when memory is short, each with a mind and a
+     tab of its own in a hidden browser without your accounts. They never touch your mouse or screen.
+   - **A second look**: before you hear that a longer job is done, a separate check compares your words with what was really
+     done and seen, and can send it back to work, twice at most.
+   - **It shows what it says**: it scrolls to each thing it talks about, marks it on the page and says it.
 5. Before a step such as sending or deleting, Sarvam Prism and the model both judge whether your words ordered it. Unless
    both agree, it asks you. Prism also reads your spoken yes or no, in any language, in a fraction of a second.
-6. Sarvam Bulbul (`bulbul:v4-flash`) says the answer or the question aloud.
+6. Sarvam Bulbul (`bulbul:v4-flash`) says the answer or the question aloud. Should the model write Hindi or Tamil in Latin
+   letters, Prism notices and Sarvam's transliteration puts it into its own script first.
 
 ## Numbers
 
@@ -79,6 +86,8 @@ real clicks. `--all` adds up every run.
 ## Safety and privacy
 
 - Audio is sent only while the talk key is held.
+- Scouts open public websites and may type what your request needs there, such as a pin code. They have no accounts, cannot
+  download, do not press buttons named like Buy or Send, and do not send forms with more than two fields.
 - Every request sends a screenshot of one display, the open window titles and the text of one window to Sarvam.
 - Everything is recorded for good in `logs/`, on this computer only: what was heard, looked at, sent as text, clicked,
   typed and answered, with times, tokens and rupees. That includes private text, so delete the folder when you like.

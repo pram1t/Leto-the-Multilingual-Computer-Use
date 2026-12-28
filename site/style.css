@@ -61,6 +61,7 @@ section { width: var(--wide); margin-inline: auto; }
 .orders button { background: var(--obsidian); color: var(--moon); border: 2px solid var(--amethyst); font: 1.05rem/1.3 var(--text); padding: .65rem 1rem; cursor: pointer; text-align: left; }
 .orders button:hover { border-color: var(--violet); color: var(--pale); }
 .orders button[aria-pressed="true"] { border-color: var(--crimson); color: var(--pale); }
+.orders button:focus-visible { outline: 0; border-color: var(--pale); }
 
 .desk { position: relative; aspect-ratio: 2.15; container-type: inline-size; overflow: hidden; background: var(--obsidian); border: 2px solid var(--amethyst);
   background-image: conic-gradient(var(--nightshade) 25%, transparent 0 50%, var(--nightshade) 0 75%, transparent 0); background-size: 6px 6px; }

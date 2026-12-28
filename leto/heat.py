@@ -14,11 +14,12 @@ from .vendor.skydive import windows_input
 if __name__ == "__main__":
     windows_input.make_dpi_aware()  # before any window exists
 
+from . import look  # noqa: E402
 from .attention import Attention  # noqa: E402
 from .calibrate import Calibration, Result  # noqa: E402
 from .eyes import CameraError, EyeCamera, Tracker  # noqa: E402
 from .geometry import Display, EyeModel  # noqa: E402
-from .heatmap import HeatLayer, Trail, at_least_faint, gdi32, user32  # noqa: E402
+from .heatmap import HeatLayer, Trail, at_least_faint, drawn_small, gdi32, user32  # noqa: E402
 
 log = logging.getLogger("leto.heat")
 CALIBRATION = Path(__file__).resolve().parent.parent / "gaze_calibration.npz"
@@ -36,7 +37,7 @@ class Heat:
         self._attention, self._screen = attention, screen
         self._clicks: queue.SimpleQueue[tuple[int, int]] = queue.SimpleQueue()
         self._last = time.monotonic()
-        self._lost = False
+        self._lost, self._moves = False, look.may_move()
         self._started = self._last
         self._after = root.after(_FRAME_MS, self._tick)
 
@@ -59,7 +60,7 @@ class Heat:
         confidence = eyes.confidence()
         if not lost:
             confidence = at_least_faint(confidence)
-        self._layer.show(self._trail.add(confidence, began - self._last))
+        self._layer.show(self._trail.add(drawn_small(confidence, self._screen, glow=not lost), began - self._last), began - self._started if self._moves else 0.0)
         self._last = began
         spent = int((time.monotonic() - began) * 1000)
         self._after = self._root.after(max(_FRAME_MS - spent, 5), self._tick)

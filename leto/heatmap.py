@@ -45,22 +45,11 @@ gdi32.SelectObject.restype = wintypes.HGDIOBJ
 gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
 gdi32.DeleteDC.argtypes = [wintypes.HDC]
 
-# (confidence, red, green, blue, opacity). Colour is absolute: a tracker that is never sure is never red.
+# (confidence, red, green, blue, opacity): where each tone of the blob is reached. Colour is absolute: a tracker that is never sure is never red.
 STOPS = (
-    (0.00, 60, 140, 0, 0.0), (0.10, 60, 140, 0, 0.0), (0.13, 66, 150, 0, 0.50), (0.24, 120, 190, 0, 0.55),
-    (0.34, 235, 235, 20, 0.60), (0.46, 255, 140, 0, 0.66), (0.58, 255, 30, 0, 0.72), (1.00, 230, 0, 0, 0.75),
+    (0.00, 74, 38, 110, 0.0), (0.10, 74, 38, 110, 0.0), (0.13, 90, 48, 132, 0.50), (0.24, 124, 74, 168, 0.55),
+    (0.34, 168, 23, 50, 0.60), (0.46, 204, 36, 58, 0.66), (0.58, 227, 53, 69, 0.72), (1.00, 227, 53, 69, 0.75),
 )
-
-
-def _table() -> np.ndarray:
-    levels = np.linspace(0, 1, 256)
-    stops = np.array(STOPS)
-    red, green, blue, alpha = (np.interp(levels, stops[:, 0], stops[:, i]) for i in range(1, 5))
-    # Windows wants colours already multiplied by their opacity.
-    return np.stack([blue * alpha, green * alpha, red * alpha, 255 * alpha], axis=1).round().astype(np.uint8)
-
-
-_TABLE = _table()
 
 
 class Trail:
@@ -81,33 +70,104 @@ FAINT = 0.20
 
 
 def at_least_faint(confidence: np.ndarray) -> np.ndarray:
-    """Raise a doubtful map just enough that its best guess shows as green, never as yellow or red."""
+    """Raise a doubtful map just enough that its best guess shows as violet, never as red."""
     peak = float(confidence.max())
     return confidence * (FAINT / peak) if 0 < peak < FAINT else confidence
+
+
+_REACH = 42.0
+"""Screen pixels in which the drawn blob falls to about a third."""
+
+
+def drawn_small(confidence: np.ndarray, size: tuple[int, int], glow: bool = False) -> np.ndarray:
+    """A small blob on the best guess. Only for the eye: the model is told the whole map. With `glow` it has all its
+    colours however unsure the guess is, as a webcam seldom is sure; a surer one only burns wider and brighter."""
+    rows, columns = confidence.shape
+    row, column = np.unravel_index(int(confidence.argmax()), confidence.shape)
+    top, left = max(row - 2, 0), max(column - 2, 0)
+    near = confidence[top : row + 3, left : column + 3]
+    total = float(near.sum())
+    if total <= 0:
+        return np.zeros_like(confidence)
+    y = (near.sum(axis=1) @ np.arange(top, top + near.shape[0])) / total
+    x = (near.sum(axis=0) @ np.arange(left, left + near.shape[1])) / total
+    down = (np.arange(rows) - y) * size[1] / rows / _REACH
+    across = (np.arange(columns) - x) * size[0] / columns / _REACH
+    peak = float(confidence[row, column])
+    strength = 0.61 + 0.27 * min(peak / 0.5, 1.0) if glow else peak
+    return strength * np.exp(-(down[:, None] ** 2 + across[None, :] ** 2))
 
 
 Box = tuple[int, int, int, int]
 _VISIBLE = STOPS[1][0]
 
 
-def paint_part(confidence: np.ndarray, size: tuple[int, int]) -> tuple[np.ndarray, Box] | None:
+DOT = 5
+"""Screen pixels to one pixel of the blob."""
+_LEVELS = np.array([s[0] for s in STOPS[1:7]])
+_BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16 + 1 / 32
+"""The old printers' pattern: which dots are filled first as a tone grows stronger."""
+_TONES = np.array(
+    [(0, 0, 0, 0.0), (112, 50, 180, 0.40), (126, 48, 190, 0.54), (176, 12, 58, 0.66), (228, 22, 48, 0.72), (255, 84, 52, 0.76)]
+)
+_PALETTE = np.concatenate([_TONES[:, 2::-1] * _TONES[:, 3:], 255 * _TONES[:, 3:]], axis=1).round().astype(np.uint8)
+_FLICKER = 10
+"""Steps a second."""
+
+
+def _embers(columns: np.ndarray, rows: np.ndarray, seconds: float) -> np.ndarray:
+    """-1 to 1: slow tongues that rise through the blob and never quite repeat."""
+    x, y, t = columns[None, :].astype(np.float32), rows[:, None].astype(np.float32), seconds
+    return (np.sin(x * 0.43 + 1.7 * np.sin(y * 0.21 + t * 2.3) + t * 0.9) * 0.45
+            + np.sin(y * 0.52 + t * 4.4 + 1.3 * np.sin(x * 0.29 - t * 1.1)) * 0.35
+            + np.sin((x + y) * 0.91 - t * 5.3) * 0.20)
+
+
+_RISE, _LOOSE = 16, 9
+
+
+def _let_loose(picked: np.ndarray, middle: float, base: int, half: float, beat: float) -> None:
+    """Single embers that come off the top, sway and go out. `middle`, `base` and `half` are where the blob is, in dots."""
+    for i in range(_LOOSE):
+        age = beat * (0.45 + 0.03 * (i * 7 % 11)) + i * 0.618
+        life = age % 1
+        start = math.sin(12.9898 * (i + 1) + 78.233 * int(age)) * 43758.5453 % 1 * 2 - 1
+        x = round(middle + start * half + 1.6 * math.sin(age * 9 + i))
+        y = round(base - life * _RISE + (start * start) * half * 0.5)
+        if life < 0.85 and 0 <= y < picked.shape[0] and 0 <= x < picked.shape[1] and picked[y, x] < 3:
+            picked[y, x] = 4 if life < 0.35 else 3 if life < 0.6 else 2
+
+
+def paint_part(confidence: np.ndarray, size: tuple[int, int], seconds: float = 0.0) -> tuple[np.ndarray, Box] | None:
     """The coloured part of the picture as premultiplied BGRA, and where it goes (left, top, right, bottom)."""
-    hot = confidence > _VISIBLE * 0.8
-    if not hot.any():
+    hot = confidence > _VISIBLE * 0.5
+    if not hot.any() or confidence.max() <= _VISIBLE:
         return None
     rows, columns = np.flatnonzero(hot.any(axis=1)), np.flatnonzero(hot.any(axis=0))
     cell_y, cell_x = size[1] / confidence.shape[0], size[0] / confidence.shape[1]
-    # Two cells of margin, so that smoothing has faded out at the edge.
-    top, bottom = max(rows[0] - 2, 0), min(rows[-1] + 3, confidence.shape[0])
-    left, right = max(columns[0] - 2, 0), min(columns[-1] + 3, confidence.shape[1])
-    box = (round(left * cell_x), round(top * cell_y), round(right * cell_x), round(bottom * cell_y))
-    width, height = box[2] - box[0], box[3] - box[1]
-    small = cv2.resize(
-        confidence[top:bottom, left:right].astype(np.float32), (max(width // 4, 1), max(height // 4, 1)),
-        interpolation=cv2.INTER_CUBIC,
-    )
-    levels = np.clip(small * 255, 0, 255).astype(np.uint8)
-    return cv2.resize(_TABLE.take(levels, axis=0), (width, height), interpolation=cv2.INTER_LINEAR), box
+    # The dots stay on one grid over the whole screen, so that they light up and go out instead of sliding.
+    first_x, last_x = int(max(columns[0] - 1, 0) * cell_x // DOT), math.ceil(min((columns[-1] + 2) * cell_x, size[0]) / DOT)
+    first_y, last_y = int(max(rows[0] - 1, 0) * cell_y // DOT), math.ceil(min((rows[-1] + 2) * cell_y, size[1]) / DOT)
+    first_y = max(first_y - _RISE, 0)
+    x, y = np.arange(first_x, last_x), np.arange(first_y, last_y)
+    across, down = np.meshgrid(((x + 0.5) * DOT / cell_x - 0.5).astype(np.float32), ((y + 0.5) * DOT / cell_y - 0.5).astype(np.float32))
+    level = cv2.remap(confidence.astype(np.float32), across, down, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    # From how sure to which tone. The first tone thins out over a wide edge, dot by dot.
+    tone = np.interp(level, (_VISIBLE * 0.35, _LEVELS[1], _LEVELS[2], _LEVELS[3], _LEVELS[4], 0.70), (0, 1, 2, 3, 4, 5))
+    beat = int(seconds * _FLICKER) / _FLICKER
+    tone += np.where(tone > 0, _embers(x, y, beat) * 0.38 * np.minimum(tone, 1), 0)
+    # The flicker never lets it look surer than it is.
+    tone = np.clip(tone, 0, np.interp(level.max(), (*_LEVELS[1:5], 0.70), (1.4, 2, 3, 4, 5)))
+    picked = np.minimum(np.floor(tone + _BAYER[np.ix_(y % 4, x % 4)]), 5).astype(np.uint8)
+    if seconds and level.max() >= _LEVELS[2]:  # only once it is fairly sure
+        row, column = np.unravel_index(int(level.argmax()), level.shape)
+        warm = level >= _LEVELS[2]  # the strongest spot only: the last one may still be fading elsewhere
+        above, beside = row - np.argmin(warm[row::-1, column]), np.argmin(warm[row, column:])
+        _let_loose(picked, float(column), int(above), float(max(beside, 2)), beat)
+    dots = _PALETTE[picked].repeat(DOT, axis=0).repeat(DOT, axis=1)
+    left, top = first_x * DOT, first_y * DOT
+    right, bottom = min(last_x * DOT, size[0]), min(last_y * DOT, size[1])
+    return dots[: bottom - top, : right - left], (left, top, right, bottom)
 
 
 def paint(confidence: np.ndarray, size: tuple[int, int]) -> np.ndarray:
@@ -160,8 +220,8 @@ class HeatLayer:
         ):
             raise ctypes.WinError(ctypes.get_last_error())
 
-    def show(self, confidence: np.ndarray) -> None:
-        part = paint_part(confidence, self.size)
+    def show(self, confidence: np.ndarray, seconds: float = 0.0) -> None:
+        part = paint_part(confidence, self.size, seconds)
         if self._painted is not None:
             left, top, right, bottom = self._painted
             self._pixels[top:bottom, left:right] = 0

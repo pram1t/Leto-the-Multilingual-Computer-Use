@@ -34,6 +34,7 @@ class Face(Protocol):
 
     def outline(self, shape: desktop.Rect, label: str, number: int) -> None: ...
     def zones(self, zones: Zones) -> None: ...
+    def mark(self, shape: desktop.Rect | None) -> None: ...
     def clear(self) -> None: ...
     def status(self, text: str, mood: str = "idle") -> None: ...
 
@@ -90,6 +91,7 @@ class Engine:
                 "yellow": m.zones.yellow if m.zones else None, "on": target.label if target else None,
             } for m, target in attended])
             self._face.clear()
+            self._face.mark(None)
             zones = next((m.zones for m, _ in attended if m.zones), None)
             if zones:
                 self._face.zones(zones)
@@ -97,19 +99,21 @@ class Engine:
                 if target and moment.pointing:
                     self._face.outline(target.shape, target.label, number)
             line = await self._run_agent(self._model, request, attended, zones)
-            self._unfinished = ""
             outcome = "asked back" if self._agent and self._agent.question else "done"
+            # What they say to a question belongs to the task that raised it.
+            before = f"{self._unfinished} … " if self._unfinished else ""
+            self._unfinished = f"{before}{request}" if outcome == "asked back" else ""
             if self._agent and self._agent.gave_up:
                 outcome = "gave up"
             self._face.status(line, {"asked back": "asking", "gave up": "error"}.get(outcome, "done"))
             self._speak(line)
         except Cancelled:
             outcome, self._unfinished = "stopped by the person", ""
-            line = f"Ruk gaya. Itna ho chuka hai: {self._so_far()}" if self._so_far() else "Theek hai, cancelled."
+            line = f"Stopped. Done so far: {self._so_far()}" if self._so_far() else "Cancelled."
             self._face.status(line, "idle")
         except (DesktopError, ModelError, desktop.win.InputError) as error:
             outcome, self._unfinished = "failed", ""
-            line = f"Itna ho gaya: {self._so_far()}. Phir ruk gaya: {error}" if self._so_far() else str(error)
+            line = f"Done so far: {self._so_far()}. Then it failed: {error}" if self._so_far() else str(error)
             self._face.status(line, "error")
             self._speak(line)
         finally:
@@ -138,6 +142,8 @@ class Engine:
 
     def _remember(self, request: str, line: str) -> None:
         did = f" You did: {self._so_far()}." if self._so_far() else ""
+        if self._agent and self._agent.plan():
+            did += f" Your plan then: {self._agent.plan()}."
         self._past.append((time.monotonic(), f'They said: "{request}".{did} You replied: "{line}"'))
 
     def _before(self) -> str:
@@ -147,13 +153,13 @@ class Engine:
             return ""
         open_task = ""
         if self._unfinished and now - self._past[-1][0] < _REMEMBER_SECONDS:
-            open_task = (f'STILL OPEN: "{self._unfinished}" was interrupted by what they say now. If that corrects it or adds '
+            open_task = (f'STILL OPEN: "{self._unfinished}" is not finished: they spoke, or you asked them something. If what they say now answers, corrects or adds '
                          "to it, do everything that is left of it too, changed as they say, before you finish. Drop it "
                          "only if they now want something else instead.\n\n")
         return "Just before:\n" + "\n".join(kept) + f"\n\n{open_task}Now. "
 
     async def _run_agent(self, model: ChatModel, request: str, attended: list[Attended], zones: Zones | None) -> str:
-        self._face.status("Soch raha hoon…", "thinking")
+        self._face.status("", "thinking")
         latest = self._history.latest()
         at = (latest.x, latest.y) if latest else (0, 0)
         if zones:  # the screen looked at, wherever the mouse was left
@@ -174,7 +180,7 @@ class Engine:
 
         agent = self._agent = Agent(
             model, lambda text: self._face.status(text, "acting"), self.confirm, show, press, self._before(),
-            self._wait_for_them,
+            self._wait_for_them, self._face.mark, self._tell,
         )
         agent.said, agent.prism = self._unfinished, self._prism
         task = asyncio.create_task(agent.run(request, attended, at))
@@ -201,6 +207,18 @@ class Engine:
         """Work waits while they speak: they may be correcting it. It goes on if nothing came of that."""
         return self.hearing > 0 or self.talking()
 
+    async def _tell(self, text: str) -> None:
+        """Say it, and go on when it has been said."""
+        if self._voice is None or self.paused():
+            await asyncio.sleep(min(max(len(text) / 18, 1.5), 7))  # time to read it
+            return
+        self._voice.say(text)
+        try:
+            await self._voice.finished()
+        except asyncio.CancelledError:
+            self._voice.hush()
+            raise
+
     async def _wait_for_them(self) -> None:
         waited = time.monotonic()
         while self.paused() and time.monotonic() - waited < 90:
@@ -213,6 +231,8 @@ class Engine:
     def user_acted(self, action: UserAction) -> None:
         """The person clicked or typed while the model was working: they win. Moving the mouse is fine, and so
         is the key that answers a question. Called from the input monitor's thread."""
+        if action in (UserAction.POINTER_BUTTON, UserAction.KEY, UserAction.WHEEL):
+            self._face.mark(None)  # the page may move under it
         stop = self._stop
         if stop is None or self._asking or time.monotonic() < self._excused_until:
             return
@@ -236,7 +256,7 @@ class Engine:
             if not yes or time.monotonic() - asked >= 0.4:
                 answer(yes)
 
-        self._face.status(f"{question}   Enter ya bolo: haan   Esc: nahi", "asking")
+        self._face.status(f"{question}   Enter  Yes   Esc  No", "asking")
         self._question, self._answer = question, answer
         self._until = asked + CONFIRM_SECONDS
         self._asking = True
@@ -294,6 +314,6 @@ class Engine:
             ], _ANSWER, lambda _: None, lambda _: None)
         except ModelError as error:
             log.warning("could not read the spoken answer: %s", error)
-            self._face.status(f"{self._question}   Enter: haan   Esc: nahi", "asking")
+            self._face.status(f"{self._question}   Enter  Yes   Esc  No", "asking")
             return None
         return next((c.arguments.get("meaning") for c in reply.calls), "something else")

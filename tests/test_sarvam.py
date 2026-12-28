@@ -62,3 +62,12 @@ def test_what_is_said_is_short_and_plain():
     assert len(voice.speakable("One sentence here. " * 100)) <= voice._LONGEST
     assert voice.question('Press "Send"?', "hi-IN") == '"Send" दबा दूँ?'
     assert voice.question('Press "Send"?', "ta-IN") == 'Press "Send"?'
+
+
+def test_scouts_stay_on_the_open_web():
+    from leto import scouts
+
+    assert scouts._public("https://example.com/a?b=c") and scouts._public("http://8.8.8.8/")
+    for address in ("http://localhost:3000", "http://127.0.0.1/", "http://192.168.1.1", "http://[::1]/", "http://printer/",
+                    "file:///C:/Windows/win.ini", "http://nas.local/", "javascript:alert(1)"):
+        assert not scouts._public(address), address
