@@ -1,0 +1,13 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+gaze_calibration.npz
+gaze_recording.npz
+leto.log
+logs/
+*.npz
+*.log
+*.wav
+.pytest_cache/
+.claude/

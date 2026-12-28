@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leto: you speak, it obeys</title>
+<meta name="description" content="Point at anything on your Windows PC, hold one key and say what you want in Hindi, Hinglish or English. Leto does it.">
+<meta name="theme-color" content="#070509">
+<meta property="og:title" content="Leto: you speak, it obeys">
+<meta property="og:description" content="Something stronger has awakened.">
+<meta property="og:image" content="art/1-arrival.webp">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Cpath fill='%23070509' d='M0 0h8v8H0z'/%3E%3Cpath fill='%23E33545' d='M2 4h1v1H2zM5 4h1v1H5z'/%3E%3C/svg%3E">
+<link rel="preload" as="image" href="art/1-arrival.webp">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jacquard+24&family=Tiro+Devanagari+Hindi:ital@0;1&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#hunt">Skip to what it does</a>
+<div class="stage" aria-hidden="true"><canvas id="forest"></canvas></div>
+
+<header class="top">
+  <a class="mark" href="#arrival" aria-label="Leto, back to the top">Leto</a>
+  <nav aria-label="Sections">
+    <a href="#hunt">What it does</a>
+    <a href="#flight">The difference</a>
+    <a href="#silence">Get it</a>
+  </nav>
+  <div class="chase" aria-hidden="true">
+    <svg class="chase-hunter" viewBox="0 0 11 5" shape-rendering="crispEdges"><path d="M0 1h3v3H0zM4 0h5v1h2v3H9v1H4z"/></svg>
+    <svg class="chase-bird" viewBox="0 0 8 7" shape-rendering="crispEdges"><path d="M0 3h7v1H0zM5 2h1v3H5zM4 1h1v1H4zM3 0h1v1H3zM4 5h1v1H4zM3 6h1v1H3z"/></svg>
+  </div>
+</header>
+
+<main>
+  <section id="arrival" class="arrival" data-scene="0">
+    <h1><span>you speak.</span> <span class="obeys">it obeys.</span></h1>
+    <p class="lead">Point at anything on your screen, hold one key, and say what you want in Hindi, Hinglish or English. Leto does it.</p>
+    <p class="actions"><a class="strike" href="#silence">Get Leto for Windows</a> <a class="quiet" href="#hunt">Watch it work</a></p>
+  </section>
+
+  <div class="gap" data-gap="1"></div>
+
+  <section id="hunt" class="hunt" data-scene="1">
+    <h2>It had a head start.</h2>
+    <p class="lead">Dictation has been typing words for years. Leto knows what “yeh” and “woh” point at, and acts on them.</p>
+
+    <div class="ground">
+      <div class="orders" role="group" aria-label="Choose something to say">
+        <button type="button" data-order="close" aria-pressed="true">yeh band karo aur woh kholo</button>
+        <button type="button" data-order="total" aria-pressed="false">iska total kitna hai?</button>
+        <button type="button" data-order="tell" aria-pressed="false">Ravi ko bolo main 4:30 baje aaunga</button>
+      </div>
+      <p class="spoken" id="spoken" aria-live="polite"></p>
+      <div class="desk" id="desk" role="img" aria-label="An acted-out desktop: the pointer moves, and the windows do what was said.">
+        <div class="win bill" data-win="bill"><b>Bijli ka bill</b><p>December, 212 units</p><p class="sum">Total ₹1,847</p><p>Pay by 3 January</p></div>
+        <div class="win song" data-win="song"><b>Player</b><p>Raat ki dhun</p><p class="bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></p></div>
+        <div class="win chat" data-win="chat"><b>Ravi</b><p class="them">kab tak aaoge?</p><p class="me" hidden></p></div>
+        <div class="win file" data-win="file"><svg viewBox="0 0 12 14" shape-rendering="crispEdges" aria-hidden="true"><path d="M1 0h7v1h1v1h1v1h1v11H1z"/><path class="cut" d="M3 6h6v1H3zM3 8h6v1H3zM3 10h4v1H3z"/></svg><span>Pitch.pptx</span></div>
+        <div class="win deck" data-win="deck" hidden><b>Pitch.pptx</b><p class="slide">Slide 1</p></div>
+        <svg class="hand" viewBox="0 0 11 16" shape-rendering="crispEdges" aria-hidden="true"><path class="edge" d="M0 0h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1h1v1H7v2h1v2h1v2H7v-1H6v-2H5v-2H4v1H3v1H2v1H0z"/><path d="M1 2h1v1h1v1h1v1h1v1h1v1h1v1h1v1H6v3h1v2h1v1H7v-2H6v-2H5V9H4v1H3v1H2v1H1z"/></svg>
+      </div>
+      <p class="fine">Acted out here in your browser. The real one works on the windows you have open.</p>
+    </div>
+
+    <dl class="habits">
+      <div><dt>It knows what you mean</dt><dd>Every word is matched to where your mouse was when you said it. No command words to learn.</dd></div>
+      <div><dt>It reads everything</dt><dd>It looks at the whole screen before it moves, not only the box your cursor is in.</dd></div>
+      <div><dt>It uses your own apps</dt><dd>It opens, closes, clicks, drags, types and sends, in the programs already on your PC.</dd></div>
+      <div><dt>It knows when to wait</dt><dd>It asks before paying, deleting for good or losing unsaved work. Esc stops it.</dd></div>
+    </dl>
+    <p class="aside">It can also follow your eyes through a webcam. That is still an experiment: your gaze is a rough hint, your mouse is exact.</p>
+  </section>
+
+  <div class="gap" data-gap="2"></div>
+
+  <section id="flight" class="flight" data-scene="2">
+    <h2>It could only ever repeat you.</h2>
+    <div class="versus" role="table" aria-label="What dictation gives you and what Leto does">
+      <div role="row" class="head"><span role="columnheader">You say</span><span role="columnheader">Dictation</span><span role="columnheader">Leto</span></div>
+      <div role="row"><span role="cell">yeh band karo</span><span role="cell" class="prey">types “yeh band karo”</span><span role="cell" class="done">The window is gone.</span></div>
+      <div role="row"><span role="cell">iska total kitna hai?</span><span role="cell" class="prey">types “iska total kitna hai?”</span><span role="cell" class="done">“₹1,847.”</span></div>
+      <div role="row"><span role="cell">Ravi ko bolo main 4:30 baje aaunga</span><span role="cell" class="prey">types all of it, wherever your cursor is</span><span role="cell" class="done">Finds Ravi. Writes it. Sends it.</span></div>
+    </div>
+    <dl class="figures">
+      <div><dt>0.27 s</dt><dd>from letting go of the key to having your words</dd></div>
+      <div><dt><span class="rupee">₹</span>0.26</dt><dd>of Sarvam credit for a request, on average</dd></div>
+      <div><dt>Eleven</dt><dd>languages heard and spoken, and Hinglish</dd></div>
+    </dl>
+    <p class="fine">Our own logs, December 2026: 30 requests and 32 recordings on one laptop. The time is the median.</p>
+  </section>
+
+  <div class="shot" id="shot"><p>There is nowhere left to run.</p></div>
+
+  <section id="silence" class="silence" data-scene="3">
+    <h2>The last song has been sung.</h2>
+    <p class="lead">Leto runs on Windows with Python 3.12 and your own Sarvam key.</p>
+    <div class="install">
+      <pre id="commands" tabindex="0"><code>python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python -m leto</code></pre>
+      <button type="button" class="strike" id="copy">Copy the commands</button>
+    </div>
+    <p class="after">Put your key in <code>.env</code> first. Then hold <kbd>Right Ctrl</kbd>, point, and speak.</p>
+    <a class="strike" id="source" hidden>Get the code</a>
+  </section>
+</main>
+
+<footer>
+  <p>Audio is sent only while you hold the key. Every request also sends Sarvam a screenshot, your open window titles and the text of one window. Leto’s own recordings stay on your PC.</p>
+  <p>Built on Sarvam’s speech, language and voice models for the Sarvam Year-End Hackathon. An independent entry, not a Sarvam product.</p>
+</footer>
+<script src="main.js" type="module"></script>
+</body>
+</html>

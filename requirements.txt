@@ -1,0 +1,10 @@
+uiautomation==2.0.29
+sounddevice==0.5.6
+mss==10.2.0
+websockets>=15
+httpx>=0.28
+pillow>=11
+numpy>=1.26,<2
+pytest>=8
+mediapipe==0.10.21
+scipy>=1.14
