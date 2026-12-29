@@ -1,4 +1,4 @@
-"""What the person sees: what they pointed or looked at, and one line of status."""
+"""What the person sees: one line of status, and the place on a page that Leto is talking about."""
 from __future__ import annotations
 
 import ctypes
@@ -15,10 +15,8 @@ from .moments import Word
 
 log = logging.getLogger(__name__)
 _KEY = look.SEE_THROUGH
-_PLACES = (look.SCARLET, look.VIOLET, look.CRIMSON, look.AMETHYST)
 _FRAME = 0.1
 """Seconds between drawings of the moving panel: slow steps, like the website's."""
-_SLASH = 0.22
 _TOP = 10
 """Pixels between the bar and the top of the screen."""
 _MARKED = 60.0
@@ -29,16 +27,12 @@ _POLL_MS = 16
 class Overlay:
     """All drawing happens on the thread that calls `run`; the public methods only queue it."""
 
-    def __init__(self, recordable: bool, on_typed: Callable[[list[Word]], None], hover: Callable) -> None:
+    def __init__(self, recordable: bool, on_typed: Callable[[list[Word]], None]) -> None:
         self._calls: queue.SimpleQueue[Callable[[], None]] = queue.SimpleQueue()
         self._on_typed = on_typed
-        self._hover = hover
-        self._listening = False
         self._hide_at = self._unmark_at = 0.0
         self._line, self._mood, self._since, self._drawn = "", "", 0.0, 0.0
         self._picture: ImageTk.PhotoImage | None = None
-        self._tags: list[ImageTk.PhotoImage] = []
-        self._slash_until, self._slashed = 0.0, (0, 0, 0, 0)
         self._scale, self._moves = look.scale_now(), look.may_move()
         self._root = root = tk.Tk()
         root.withdraw()
@@ -63,19 +57,6 @@ class Overlay:
 
     # From any thread
 
-    def outline(self, shape: desktop.Rect, label: str, number: int) -> None:
-        self._calls.put(lambda: self._outline(shape, label, _PLACES[number % len(_PLACES)], "target"))
-
-    def zones(self, zones) -> None:
-        """What the eyes were on, as the agent is told it."""
-        def draw() -> None:
-            self._canvas.delete("target")
-            # Three rings closing in: loose dots, then dots, then corners.
-            for rect, color, arm in ((zones.yellow, look.VIOLET, 0), (zones.orange, look.CRIMSON, 0), (zones.red, look.SCARLET, 3)):
-                self._corners(self._inside(rect), color, arm, "target")
-
-        self._calls.put(draw)
-
     def mark(self, shape: desktop.Rect | None) -> None:
         """The place on a page that Leto is talking about, until the person does something; None takes it away."""
         def draw() -> None:
@@ -92,26 +73,16 @@ class Overlay:
 
         self._calls.put(draw)
 
-    def clear(self) -> None:
-        self._calls.put(lambda: self._canvas.delete("target"))
-
     def status(self, text: str, mood: str = "idle") -> None:
         if mood == "error":
             log.warning("shown: %s", text)
         self._calls.put(lambda: self._status(text, mood))
 
-    def listening(self, on: bool) -> None:
-        def change() -> None:
-            self._listening = on
-            self._canvas.delete("hover")
-
-        self._calls.put(change)
-
     def ask_text(self) -> None:
         self._calls.put(self._open_box)
 
     def with_root(self, call: Callable[[tk.Tk], None]) -> None:
-        """Run something that needs Tk on the drawing thread, then keep the outlines on top of it."""
+        """Run something that needs Tk on the drawing thread, then keep the status on top of it."""
         self._calls.put(lambda: (call(self._root), self._layer.lift()))
 
     def quit(self) -> None:
@@ -134,12 +105,6 @@ class Overlay:
                 self._root.winfo_exists()
             except tk.TclError:
                 return  # quit
-        if self._listening:
-            self._canvas.delete("hover")
-            sample = self._hover()
-            if sample and sample.window and desktop.exists(sample.window):
-                if desktop.class_of(sample.window) not in desktop._SHELL:
-                    self._outline(desktop.rect_of(sample.window), "", look.VIOLET, "hover")
         if self._hide_at and time.monotonic() > self._hide_at:
             self._hide_at = 0.0
             self._mood = ""
@@ -150,21 +115,7 @@ class Overlay:
             self._canvas.delete("mark")
         if self._moves and self._mood in look.ANIMATED and now - self._drawn >= _FRAME:
             self._draw_panel()
-        if self._slash_until:
-            self._claw(1 - (self._slash_until - now) / _SLASH)
         self._root.after(_POLL_MS, self._tick)
-
-    def _outline(self, shape: desktop.Rect, label: str, color: str, tag: str) -> None:
-        left, top, right, bottom = self._inside(shape)
-        draw, thick = self._canvas, max(2, round(3 * self._scale))
-        self._corners((left, top, right, bottom), color, 5, tag)
-        if label:
-            name = ImageTk.PhotoImage(look.tag(label, self._scale, color), master=self._root)
-            self._tags = [*self._tags[-7:], name]  # Tk forgets pictures nobody holds
-            above = top - name.height() - thick
-            draw.create_image(max(right - name.width() + thick, 0), above if above > 0 else top, image=name, anchor="nw", tags=tag)
-            if self._moves:
-                self._slashed, self._slash_until = (left, top, right, bottom), time.monotonic() + _SLASH
 
     def _inside(self, shape: desktop.Rect) -> desktop.Rect:
         left, top, right, bottom = shape
@@ -181,21 +132,6 @@ class Overlay:
                 for n in range(arm + 1):
                     for a, b in {(x + n * dx, y), (x, y + n * dy)}:
                         self._canvas.create_rectangle(a, b, a + dot, b + dot, fill=color, outline="", tags=tag)
-
-    def _claw(self, done: float) -> None:
-        """Three quick cuts across what is about to be acted on."""
-        self._canvas.delete("claw")
-        if done >= 1:
-            self._slash_until = 0.0
-            return
-        left, top, right, bottom = self._slashed
-        long = min(right - left, bottom - top, 420 * self._scale) * 0.7
-        x, y = (left + right) / 2, (top + bottom) / 2
-        reach = long * min(1.0, (int(done * 5) + 1) / 4)
-        for i, wide in ((-1, 3), (0, 5), (1, 3)):
-            begin = x + long * (0.18 + 0.24 * i), y - long / 2
-            self._canvas.create_line(*begin, begin[0] - 0.4 * reach, begin[1] + reach, fill=look.SCARLET,
-                                     width=wide * self._scale, tags="claw")
 
     def _status(self, text: str, mood: str) -> None:
         now = time.monotonic()

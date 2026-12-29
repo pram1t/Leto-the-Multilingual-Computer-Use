@@ -216,15 +216,6 @@ def panel(text: str, mood: str, seconds: float, scale: float = 1.0) -> Image.Ima
     return picture
 
 
-def tag(text: str, scale: float = 1.0, color: str = SCARLET) -> Image.Image:
-    """The label on something Leto has its eye on."""
-    size = max(1, round(17 * scale))
-    mask = letters(text, "text", size, round(520 * scale))
-    picture = Image.new("RGB", (mask.width + size // 2, mask.height + size // 4), color)
-    _write(picture, (size // 4, size // 8), mask, "#1a0308" if color == SCARLET else "#ffffff")
-    return picture
-
-
 def type_box(scale: float = 1.0) -> tuple[Image.Image, tuple[int, int, int, int]]:
     """The box to type in, and where the typing goes: left, top, width, height."""
     def px(n: float) -> int:

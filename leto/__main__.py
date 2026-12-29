@@ -61,10 +61,10 @@ class App:
             raise SystemExit(f"LETO_TALK_KEY must be one of: {', '.join(TALK_KEYS)}")
         self.loop = asyncio.new_event_loop()
         self.history = PointerHistory()
-        self.overlay = Overlay(recordable, self._typed, self.history.latest)
+        self.overlay = Overlay(recordable, self._typed)
         self.watcher = InputWatcher(
             self.history, self.talk_key,
-            lambda down: self._call(self._talk, down), self.overlay.ask_text,
+            lambda down: self._call(self._talk, down), self.overlay.ask_text, self._show_heat if eyes else None,
         )
         self.microphone = Microphone(env("LETO_WARM_MIC") == "1")
         self.utterance: Utterance | None = None
@@ -103,6 +103,19 @@ class App:
         self.overlay.with_root(
             lambda root: begin(root, camera, False, self.recordable, ready, gave_up, self.attention)
         )
+
+    def _show_heat(self) -> None:
+        """Ctrl+Alt+H: draw the heatmap or not. The eyes go on guiding either way."""
+        if self.heat is not None:
+            self._set_heat(not self.heat.shown)
+            self.overlay.status("Heatmap shown." if self.heat.shown else "Heatmap hidden. Your eyes still guide me.", "idle")
+
+    def _set_heat(self, shown: bool) -> bool:
+        if self.heat is None:
+            return False
+        self.heat.shown = shown
+        record.note("heatmap", shown=shown)
+        return True
 
     def _acted(self, action) -> None:
         if self.heat is not None and action is windows_input.UserAction.POINTER_BUTTON:
@@ -205,10 +218,8 @@ class App:
             self.utterance = utterance
             if self.engine is not None:
                 self.engine.hearing += 1
-            self.overlay.listening(True)
         elif self.utterance is not None:
             utterance, self.utterance = self.utterance, None
-            self.overlay.listening(False)
             log.info("talk key up after %.1f s", time.monotonic() - self.pressed_at)
             record.note("talk", down=False, held_seconds=round(time.monotonic() - self.pressed_at, 2))
             if time.monotonic() - self.pressed_at < MIN_HOLD_SECONDS:
@@ -258,7 +269,7 @@ class App:
             )
             self.loop.create_task(model.learn_prices())
         self.engine = Engine(self.history, self.overlay, self.watcher, model, self.attention, self.voice, prism)
-        self.engine.talking = self.watcher.talk_down
+        self.engine.talking, self.engine.heatmap = self.watcher.talk_down, self._set_heat
         desktop.hold_on, desktop.key_shown = self.engine.paused, self.watcher.key.shown
         self.loop.run_forever()
 
@@ -292,7 +303,7 @@ class App:
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="leto")
-    parser.add_argument("--recordable", action="store_true", help="let screen recorders see the outlines")
+    parser.add_argument("--recordable", action="store_true", help="let screen recorders see the heatmap and the status bar")
     parser.add_argument("--eyes", action="store_true", help="use the webcam: where you look guides the model")
     parser.add_argument("--language", metavar="NAME", help=f"what you speak: {', '.join(LANGUAGES)}, or auto")
     parser.add_argument("--quit-after", type=float, metavar="SECONDS", help="for checks: start, then quit")

@@ -29,7 +29,7 @@ class Prism:
 ])
 def test_both_must_agree_that_a_step_was_ordered(objects, model_says, ordered):
     async def check():
-        agent = Agent(Model(Reply(text=model_says)), *[lambda *a: None] * 4)
+        agent = Agent(Model(Reply(text=model_says)), *[lambda *a: None] * 3)
         agent.prism = Prism(objects) if objects is not None else None
         return await agent._was_ordered("press enter")
 

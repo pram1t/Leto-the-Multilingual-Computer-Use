@@ -38,6 +38,8 @@ class Heat:
         self._clicks: queue.SimpleQueue[tuple[int, int]] = queue.SimpleQueue()
         self._last = time.monotonic()
         self._lost, self._moves = False, look.may_move()
+        self.shown = True
+        """Whether it is drawn. Hidden, it still follows the eyes and guides the model."""
         self._started = self._last
         self._after = root.after(_FRAME_MS, self._tick)
 
@@ -60,7 +62,11 @@ class Heat:
         confidence = eyes.confidence()
         if not lost:
             confidence = at_least_faint(confidence)
-        self._layer.show(self._trail.add(drawn_small(confidence, self._screen, glow=not lost), began - self._last), began - self._started if self._moves else 0.0)
+        if self.shown:
+            blob = self._trail.add(drawn_small(confidence, self._screen, glow=not lost), began - self._last)
+            self._layer.show(blob, began - self._started if self._moves else 0.0)
+        else:
+            self._layer.hide()
         self._last = began
         spent = int((time.monotonic() - began) * 1000)
         self._after = self._root.after(max(_FRAME_MS - spent, 5), self._tick)

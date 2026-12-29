@@ -108,7 +108,7 @@ _LEVELS = np.array([s[0] for s in STOPS[1:7]])
 _BAYER = np.array([[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]], np.float32) / 16 + 1 / 32
 """The old printers' pattern: which dots are filled first as a tone grows stronger."""
 _TONES = np.array(
-    [(0, 0, 0, 0.0), (112, 50, 180, 0.40), (126, 48, 190, 0.54), (176, 12, 58, 0.66), (228, 22, 48, 0.72), (255, 84, 52, 0.76)]
+    [(0, 0, 0, 0.0), (112, 50, 180, 0.28), (126, 48, 190, 0.39), (176, 12, 58, 0.48), (228, 22, 48, 0.53), (255, 84, 52, 0.56)]
 )
 _PALETTE = np.concatenate([_TONES[:, 2::-1] * _TONES[:, 3:], 255 * _TONES[:, 3:]], axis=1).round().astype(np.uint8)
 _FLICKER = 10
@@ -231,6 +231,10 @@ class HeatLayer:
             left, top, right, bottom = self._painted
             self._pixels[top:bottom, left:right] = colours
         self._push()
+
+    def hide(self) -> None:
+        if self._painted is not None:
+            self.show(np.zeros((2, 2), np.float32))
 
     def close(self) -> None:
         if self._window:

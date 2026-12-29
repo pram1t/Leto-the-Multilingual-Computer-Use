@@ -140,6 +140,9 @@ TOOLS = [
                   "addresses": {"type": "array", "items": {"type": "string"}, "description": "Pages to start at. Search "
                                 "engines refuse scouts, so search first yourself with open_pages and give each the links it "
                                 "should look into"}}}}),
+    _tool("show_heatmap", "Show or hide your own heatmap: the glowing violet and red spot that follows their eyes on the screen. "
+          "Whatever they call it, use this and nothing on the screen. Hidden, it still follows their eyes.",
+          ["shown"], shown={"type": "boolean"}),
     _tool("close_window", "Close a window, or the tab the mouse was on.", ["target"], target=_ID,
           asked_for={"type": "string", "description": "Their exact words that order closing it, if they did"}),
     _tool("focus_window", "Bring a window to the front.", target=_ID),
@@ -213,7 +216,7 @@ _CLOSING_KEYS = re.compile(r"^(.*\+)?del(ete)?$|^alt\+f4$|^ctrl\+(shift\+)?[wq]$
 Confirm = Callable[[str], Awaitable[bool]]
 _DOES = {
     "close_window", "focus_window", "minimize_window", "maximize_window", "open_target", "open_app", "click",
-    "drag", "type_text", "press_key", "set_volume", "copy_files", "open_pages", "show_on_page",
+    "drag", "type_text", "press_key", "set_volume", "copy_files", "open_pages", "show_on_page", "show_heatmap",
 }
 
 
@@ -242,7 +245,7 @@ Attended = tuple[Moment, Target | None]
 class Agent:
     def __init__(
         self, model: ChatModel, say: Callable[[str], None], confirm: Confirm,
-        show: Callable[[Target], None] = lambda _: None, press: Callable[[str], Awaitable[None]] | None = None,
+        press: Callable[[str], Awaitable[None]] | None = None,
         before: str = "", wait: Callable[[], Awaitable[None]] | None = None,
         mark: Callable[[desktop.Rect | None], None] = lambda _: None, tell: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
@@ -267,7 +270,6 @@ class Agent:
         self._clicked: list[desktop.Element] = []
         self._pressed: list[desktop.Element] = []
         """Buttons pressed without a visible result: pressing one again could order or send twice."""
-        self._show = show
         self._model = model
         self._say = say
         self._confirm = confirm
@@ -277,6 +279,8 @@ class Agent:
         self._area: desktop.Rect = (0, 0, 1, 1)
         self._typed = ""
         self.prism: Prism | None = None
+        self.heatmap: Callable[[bool], bool] | None = None
+        """Shows or hides it; False if there is none."""
         self._points: list[dict[str, Any]] = []
         self._rounds = self._returned = 0
         self._checked = False
@@ -717,7 +721,6 @@ class Agent:
                 return f"showed them {_short(str(a['text']), 40)!r} and said: {say}\n(They have heard that: the closing line must not say it again.)"
             case "close_window":
                 target = self._find(a)
-                self._show(target)
                 named = self._ordered(a) and desktop.words_of(str(a["asked_for"])) & desktop.words_of(f"{target.label} {target.app}")
                 if not named and a.get("asked_for") and target.window == await run(desktop.user32.GetForegroundWindow):
                     # "Close it" about the window in front of them is an order, not something to ask back.
@@ -764,6 +767,10 @@ class Agent:
                 level, muted = await run(desktop.volume, a.get("level"), a.get("change"), a.get("mute"))
                 self._say(f"Volume {level}%" + (", mute" if muted else ""))
                 return f"the volume is now {level}%, {'muted' if muted else 'not muted'}"
+            case "show_heatmap":
+                if self.heatmap is None or not self.heatmap(bool(a["shown"])):
+                    raise DesktopError("eye tracking is not on, so there is no heatmap; Leto has to be started with --eyes for it")
+                return "the heatmap is shown now" if a["shown"] else "the heatmap is hidden now; their eyes still guide you"
             case "find_files":
                 self._say(f"Searching: {a['kind']}, {_short(str(a['folder']))}")
                 stop = threading.Event()

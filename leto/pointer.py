@@ -27,7 +27,7 @@ user32.PeekMessageW.argtypes = [
 
 TALK_KEYS = {"right ctrl": 0xA3, "right alt": 0xA5, "f8": 0x77, "f9": 0x78, "scroll lock": 0x91}
 _WM_HOTKEY = 0x0312
-_ENTER, _ESCAPE, _TYPE_BOX = 1, 2, 3
+_ENTER, _ESCAPE, _TYPE_BOX, _HEAT = 1, 2, 3, 4
 _BEFORE, _AFTER = 0.25, 0.20
 """People reach a target slightly before or just as they say the word."""
 
@@ -99,13 +99,14 @@ class InputWatcher:
         talk_key: str,
         on_talk: Callable[[bool], None],
         on_type_box: Callable[[], None],
+        on_heat: Callable[[], None] | None = None,
         rate: float = 60.0,
     ) -> None:
         self._history = history
         self._vk = TALK_KEYS[talk_key]
         self.key = HiddenKey(self._vk)
         self._on_talk = on_talk
-        self._on_type_box = on_type_box
+        self._on_type_box, self._on_heat = on_type_box, on_heat
         self._interval = 1.0 / rate
         self._closing = threading.Event()
         self._answer: Callable[[bool], None] | None = None
@@ -145,6 +146,8 @@ class InputWatcher:
         registered: set[int] = set()
         if not user32.RegisterHotKey(None, _TYPE_BOX, 0x4003, 0x4B):  # Ctrl+Alt+K, no repeat
             log.warning("Ctrl+Alt+K is taken by another program; the typing box has no shortcut")
+        if self._on_heat and not user32.RegisterHotKey(None, _HEAT, 0x4003, 0x48):  # Ctrl+Alt+H, no repeat
+            log.warning("Ctrl+Alt+H is taken by another program; the heatmap has no shortcut")
         talking = False
         message = wintypes.MSG()
         while not self._closing.wait(self._interval):
@@ -171,5 +174,8 @@ class InputWatcher:
                     continue
                 if message.wParam == _TYPE_BOX:
                     self._on_type_box()
+                elif message.wParam == _HEAT:
+                    if self._on_heat:
+                        self._on_heat()
                 elif answer:
                     answer(message.wParam == _ENTER)

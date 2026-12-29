@@ -528,3 +528,15 @@ def test_what_only_they_know_is_asked_before_anything_is_done(quiet, monkeypatch
         assert len(opened) == 1
 
     asyncio.run(check())
+
+
+def test_the_heatmap_is_shown_and_hidden_on_request(quiet):
+    seen = []
+    hide, show = (Reply(calls=[ToolCall("1", "show_heatmap", {"shown": on})]) for on in (False, True))
+    model = Model(hide, Reply(text="chhupa diya"), show, Reply(text="nahi hai"))
+    engine = Engine(PointerHistory(), Face(), Keys(), model)
+    engine.heatmap = lambda shown: seen.append(shown) or True
+    assert asyncio.run(engine.handle(words("heatmap hatao"))) == "chhupa diya" and seen == [False]
+    engine.heatmap = None  # no camera
+    asyncio.run(engine.handle(words("wapas dikhao")))
+    assert "not on" in str(model.seen[-1])

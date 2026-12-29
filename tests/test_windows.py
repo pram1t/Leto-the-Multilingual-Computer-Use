@@ -27,16 +27,7 @@ root.mainloop()
 
 class Face:
     def __init__(self):
-        self.outlines, self.lines = [], []
-
-    def outline(self, shape, label, number):
-        self.outlines.append((label, number))
-
-    def zones(self, zones):
-        self.zoned = zones
-
-    def clear(self):
-        pass
+        self.lines = []
 
     def mark(self, shape):
         pass
@@ -305,7 +296,6 @@ def test_gaze_guides_the_model_and_vague_gaze_makes_closing_ask(two_windows, sig
     run, face = engine(history, catcher, script, looking_at(a, sigma, 0.4))
     assert asyncio.run(run.handle(say("x y z", 0.4))) == "ok"
     assert catcher.asked == asks and desktop.exists(a.window) == bool(asks) and desktop.exists(b.window)
-    assert face.zoned is not None
     assert [p["type"] for p in script.told] == ["text", "image_url", "text", "image_url"]
     assert "T1" not in script.told[0]["text"] and "Gaze 1 fell on: W" in script.told[0]["text"]
 

@@ -11,7 +11,7 @@ from typing import Protocol
 from . import desktop, record
 from .agent import Agent, Attended
 from .attention import Attention, Zones
-from .desktop import DesktopError, Target
+from .desktop import DesktopError
 from .model import ChatModel, ModelError
 from .moments import Word, moments
 from .pointer import PointerHistory
@@ -32,10 +32,7 @@ _ANSWER = [{"type": "function", "function": {
 class Face(Protocol):
     """What the person sees. May be called from any thread."""
 
-    def outline(self, shape: desktop.Rect, label: str, number: int) -> None: ...
-    def zones(self, zones: Zones) -> None: ...
     def mark(self, shape: desktop.Rect | None) -> None: ...
-    def clear(self) -> None: ...
     def status(self, text: str, mood: str = "idle") -> None: ...
 
 
@@ -90,14 +87,8 @@ class Engine:
                 "red": m.zones.red if m.zones else None, "orange": m.zones.orange if m.zones else None,
                 "yellow": m.zones.yellow if m.zones else None, "on": target.label if target else None,
             } for m, target in attended])
-            self._face.clear()
             self._face.mark(None)
             zones = next((m.zones for m, _ in attended if m.zones), None)
-            if zones:
-                self._face.zones(zones)
-            for number, (moment, target) in enumerate(attended):
-                if target and moment.pointing:
-                    self._face.outline(target.shape, target.label, number)
             line = await self._run_agent(self._model, request, attended, zones)
             outcome = "asked back" if self._agent and self._agent.question else "done"
             # What they say to a question belongs to the task that raised it.
@@ -124,7 +115,6 @@ class Engine:
                 self._unfinished = f"{self._unfinished} … {request}" if self._unfinished else request
             self._remember(request, locals().get("line") or "(NOT FINISHED: they said the next thing while you were doing this)")
             self._catcher.catch(None)
-            self._face.clear()
         log.info("answer after %.1f s: %s", time.monotonic() - started, line)
         return line
 
@@ -166,10 +156,6 @@ class Engine:
             left, top, right, bottom = zones.red
             at = ((left + right) // 2, (top + bottom) // 2)
 
-        def show(target: Target) -> None:
-            self._face.clear()
-            self._face.outline(target.shape, target.label, 0)
-
         async def press(keys: str) -> None:
             await asyncio.to_thread(self._catcher.let_go)
             try:
@@ -179,10 +165,10 @@ class Engine:
                 self._catcher.catch(self._stop)
 
         agent = self._agent = Agent(
-            model, lambda text: self._face.status(text, "acting"), self.confirm, show, press, self._before(),
+            model, lambda text: self._face.status(text, "acting"), self.confirm, press, self._before(),
             self._wait_for_them, self._face.mark, self._tell,
         )
-        agent.said, agent.prism = self._unfinished, self._prism
+        agent.said, agent.prism, agent.heatmap = self._unfinished, self._prism, self.heatmap
         task = asyncio.create_task(agent.run(request, attended, at))
         loop = asyncio.get_running_loop()
         self._stop = lambda _: loop.call_soon_threadsafe(task.cancel)
@@ -225,6 +211,7 @@ class Engine:
             await asyncio.sleep(0.03)
 
     _stop: Callable[[bool], None] | None = None
+    heatmap: Callable[[bool], bool] | None = None
     _asking = False
     _excused_until = 0.0
 
